@@ -1,0 +1,98 @@
+{
+  "title": "Cómo funciona este formato",
+  "caption": "Demostración técnica, no publicar.",
+  "topic": "Demo",
+  "sources": [
+    {
+      "id": "a",
+      "title": "Referencia de ejemplo A",
+      "publisher": "DEMO A",
+      "url": "https://example.com/a"
+    },
+    {
+      "id": "b",
+      "title": "Referencia de ejemplo B",
+      "publisher": "DEMO B",
+      "url": "https://example.org/b"
+    }
+  ],
+  "clips": [],
+  "beats": [
+    {
+      "kind": "narration",
+      "headline": "El objetivo",
+      "text": "Un video informativo no debería ser solamente una noticia repetida. Tiene que explicar qué ocurrió, por qué importa y qué sabemos hasta ahora.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Elegir un tema",
+      "text": "El primer paso es elegir una noticia reciente y buscar al menos dos fuentes independientes. Una fecha de publicación no siempre coincide con la fecha del acontecimiento.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Verificar los datos",
+      "text": "Después conviene separar los hechos comprobados de las afirmaciones que todavía requieren confirmación. Si una cifra no tiene respaldo, es preferible dejarla afuera.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Dar contexto",
+      "text": "Una buena explicación conecta los hechos con sus antecedentes. No hace falta exagerar ni presentar una hipótesis como si fuera una conclusión definitiva.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Usar material propio",
+      "text": "Las imágenes y las entrevistas deben tener permisos compatibles con el uso previsto. Un enlace público no implica que cualquiera pueda reutilizar el contenido.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Editar para el celular",
+      "text": "La narración tiene que ser clara, con subtítulos legibles y una edición pensada para una pantalla vertical. Cada fragmento debe contribuir a la explicación.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "Revisar antes de publicar",
+      "text": "Finalmente, una persona revisa el resultado, verifica las fuentes y confirma la duración. También informa cuando utiliza contenido generado con inteligencia artificial.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "kind": "narration",
+      "headline": "El resultado",
+      "text": "Esta es una demostración técnica del formato, no una noticia real. El objetivo es producir contenido informativo verificable, útil y original.",
+      "sources": [
+        "a",
+        "b"
+      ]
+    }
+  ],
+  "review": {
+    "approved": false,
+    "ai_generated": true
+  }
+}

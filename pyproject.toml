@@ -1,0 +1,16 @@
+[project]
+name = "actualidad-ai"
+version = "0.1.0"
+description = "Editorial pipeline for Spanish-language vertical news videos"
+requires-python = ">=3.10"
+dependencies = ["requests>=2.31,<3", "Pillow>=10,<13", "python-dotenv>=1,<2"]
+[project.optional-dependencies]
+transcribe = ["faster-whisper>=1.1,<2"]
+test = ["pytest>=8,<10"]
+[project.scripts]
+actualidad = "actualidad.cli:main"
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+[tool.setuptools.packages.find]
+include = ["actualidad*"]
