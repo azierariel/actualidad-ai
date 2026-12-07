@@ -23,6 +23,7 @@ def main():
     q.add_argument('query')
     q.add_argument('--channel', required=True, help='ID UC… de un canal con permiso de reutilización')
     q.add_argument('--out', type=Path, default=Path('work'), help='Carpeta para los candidatos y el MP4')
+    q.add_argument('--editor-model', help='Modelo con visión de OpenCode (proveedor/modelo)')
     q=sub.add_parser('trends', help='Consulta tendencias de X por ubicación')
     q.add_argument('--woeid', type=int, default=1, help='Identificador de ubicación (1: mundial)')
     q.add_argument('--limit', type=int, default=20, help='Cantidad de tendencias (1–50)')
@@ -35,6 +36,7 @@ def main():
                    help='Duración máxima en segundos, mayor a 60 y hasta 90 (por defecto: %(default)s)')
     q.add_argument('--title', help='Texto del zócalo (título del video si se omite)')
     q.add_argument('--out', help='Archivo MP4 de salida (por defecto: work/corto-<id>.mp4)')
+    q.add_argument('--editor-model', help='Modelo con visión de OpenCode (proveedor/modelo)')
     q.add_argument('--confirm-publish', action='store_true',
                    help='Confirma que tienes derechos y quieres encolar el corto automáticamente en TikTok')
     q.add_argument('--caption', help='Texto para TikTok (por defecto: título y hashtags del canal)')
@@ -69,7 +71,9 @@ def main():
             for candidate in candidates:
                 output = a.out / candidate['output']
                 if not output.exists():
-                    video, _, _, _ = clip.make_clip(candidate['url'], None, None, output, overwrite=False)
+                    video, _, _, _ = clip.make_clip(
+                        candidate['url'], None, None, output, overwrite=False, editor_model=a.editor_model,
+                    )
                     print(video)
                     break
             else:
@@ -84,11 +88,15 @@ def main():
         elif a.cmd=='clip':
             if a.caption is not None and not a.confirm_publish:
                 raise ValueError('--caption requiere --confirm-publish.')
+            if a.editor_model is not None and a.confirm_publish:
+                raise ValueError('Revisa el montaje editorial y luego usa publish-tiktok.')
             video, title, cuts, length = clip.make_clip(
                 a.url, a.start, a.title, a.out, seconds=a.duration, overwrite=not a.confirm_publish,
+                editor_model=a.editor_model,
             )
             spans = ', '.join(f'{start:.2f}–{end:.2f}' for start, end in cuts)
-            print(f'Fragmentos del original: {spans} s. Duración final: {length:.2f} s.', file=sys.stderr)
+            label = 'Audio del original' if a.editor_model else 'Fragmentos del original'
+            print(f'{label}: {spans} s. Duración final: {length:.2f} s.', file=sys.stderr)
             print(video)
             if a.confirm_publish:
                 caption = a.caption if a.caption is not None else f'{title}\n\n#WarNews #GlobalSecurity #WorldNews'

@@ -18,6 +18,19 @@ El MP4 se guarda en `work/corto-<id>.mp4`, con zócalo y subtítulos integrados.
 
 La instalación local usa FFmpeg con `libass`, fuentes DejaVu y, para YouTube, [Deno 2.3+ o Node.js 22+](https://github.com/yt-dlp/yt-dlp/wiki/EJS) en el `PATH`. La primera transcripción descarga el modelo `small` de Whisper; no se necesita una clave de API.
 
+### Montaje editorial con OpenCode
+
+Con [OpenCode V2](https://opencode.ai/docs/) instalado, un proveedor conectado y un modelo que acepte imágenes:
+
+```bash
+actualidad clip 'URL_DEL_VIDEO' --editor-model 'PROVEEDOR/MODELO' --out work/editorial.mp4
+actualidad buscar-corto 'tema' --channel 'ID_DEL_CANAL_AUTORIZADO' --editor-model 'PROVEEDOR/MODELO'
+```
+
+Whisper transcribe la voz y FFmpeg arma hojas de fotogramas de las tomas originales. OpenCode usa ambas para proponer cortes de audio y de imagen por separado. El render valida los tiempos, monta el MP4 y sincroniza los subtítulos con la voz. El archivo `*.montaje.json` guarda los tramos del original. Si el material resulta insuficiente o el plan es inválido, el comando informa el error sin exportar un MP4.
+
+Para ejecutarlo en Docker, construye la imagen con `docker build --target editorial -t actualidad-ai:editorial .`. Pasa al contenedor la credencial del proveedor como variable de entorno y monta `work/` para recuperar el MP4 y su plan. En un Docker Schedule usa ese mismo comando dentro del sandbox y exporta ambos archivos a un destino persistente antes de que termine el job.
+
 ## Tendencias en X
 
 Puedes consultar tendencias manualmente en [Explorar](https://x.com/explore) y pegar una URL en `actualidad clip`. Para consultar tendencias por CLI, configura `X_BEARER_TOKEN` en `.env` con el token de una app de [X Developer](https://console.x.com/). La API [cobra por consulta](https://docs.x.com/x-api/getting-started/pricing).

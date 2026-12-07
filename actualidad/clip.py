@@ -1,8 +1,10 @@
 import json
 import math
 import re
+import shutil
 import subprocess
 import sys
+import wave
 from importlib.util import find_spec
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,10 +13,14 @@ from urllib.parse import urlsplit
 
 from PIL import Image, ImageDraw
 
-from . import core
+from . import core, editorial
 
 
 MAX_CLIP_SECONDS = 90
+VERTICAL_FRAME = (
+    'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,'
+    'pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x101e31,setsar=1'
+)
 IMPACT_WORDS = re.compile(
     r'\b(riesgos?|impacto|consecuencias?|afecta\w*|peligros?|por qué|lo que está en juego|'
     r'risks?|impacts?|consequences?|why it matters|what happens)\b',
@@ -68,15 +74,15 @@ def subtitle_time(seconds):
     return f'{hours}:{minutes:02d}:{seconds:02d}.{centiseconds:02d}'
 
 
-def subtitle_lines(transcript, cut_start, cut_end):
+def subtitle_lines(transcript, cut_start, cut_end, *, offset=0):
     # Prevent spoken text from being interpreted as ASS formatting.
     literal_text = str.maketrans({'{': '｛', '}': '｝', '\\': '＼'})
     for segment in transcript:
         words = [word for word in segment.words or [] if word.end > cut_start and word.start < cut_end]
-        for offset in range(0, len(words), 6):
-            phrase = words[offset:offset + 6]
-            start = subtitle_time(max(cut_start, phrase[0].start) - cut_start)
-            end = subtitle_time(min(cut_end, phrase[-1].end) - cut_start)
+        for word_offset in range(0, len(words), 6):
+            phrase = words[word_offset:word_offset + 6]
+            start = subtitle_time(max(cut_start, phrase[0].start) - cut_start + offset)
+            end = subtitle_time(min(cut_end, phrase[-1].end) - cut_start + offset)
             text = ' '.join(''.join(word.word for word in phrase).split())
             text = text.translate(literal_text)
             if text and start < end:
@@ -157,7 +163,76 @@ def select_montage(transcript, title, total, seconds):
     return []
 
 
-def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrite=True):
+def render_editorial(source, folder, banner, title, seconds, model):
+    total = core.duration(source)
+    if total <= core.TIKTOK_MIN_SECONDS:
+        raise ValueError('El original debe tener más de 60 segundos de video.')
+    ffmpeg = ['ffmpeg', '-hide_banner', '-loglevel', 'error']
+    original_audio = folder / 'original.wav'
+    core.run(
+        *ffmpeg, '-i', source, '-map', '0:a:0',
+        '-af', 'aresample=48000:async=1:first_pts=0', '-ac', 2, original_audio,
+    )
+    transcript = list(core.transcribe(original_audio, 'small'))
+    passages = list(sentences_from_transcript(transcript, total))
+    if not passages:
+        raise ValueError('No se detectó habla para armar la pista de audio editorial.')
+
+    rate = editorial.TICKS_PER_SECOND
+    with wave.open(str(original_audio), 'rb') as original:
+        audio_total = original.getnframes() / original.getframerate()
+        plan, audio_cuts, video_cuts = editorial.create_plan(
+            source, total, audio_total, passages, title, seconds, model, folder,
+        )
+        samples_per_tick = original.getframerate() // rate
+        cuts = []
+        captions = []
+        elapsed = 0
+        with wave.open(str(folder / 'montage.wav'), 'wb') as audio:
+            audio.setparams(original.getparams())
+            for start, end in audio_cuts:
+                original.setpos(start * samples_per_tick)
+                audio.writeframes(original.readframes((end - start) * samples_per_tick))
+                cuts.append((start / rate, end / rate))
+                captions.extend(subtitle_lines(transcript, *cuts[-1], offset=elapsed / rate))
+                elapsed += end - start
+    if not captions:
+        raise ValueError('El plan editorial no seleccionó audio con habla transcrita.')
+
+    fps = editorial.FRAMES_PER_SECOND
+    parts = []
+    for index, (start, end) in enumerate(video_cuts):
+        part = folder / f'image-{index}.mp4'
+        core.run(
+            *ffmpeg, '-ss', f'{start / rate:.1f}', '-i', source, '-an',
+            '-vf', f'fps={fps},{VERTICAL_FRAME}',
+            '-frames:v', (end - start) * fps // rate,
+            '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', 18, '-threads', 2, '-pix_fmt', 'yuv420p', part,
+        )
+        parts.append(part)
+
+    (folder / 'image.txt').write_text(''.join(f"file '{part.name}'\n" for part in parts), encoding='utf-8')
+    banner.save(folder / 'banner.png')
+    (folder / 'captions.ass').write_text(SUBTITLE_HEADER + ''.join(captions), encoding='utf-8')
+    video = folder / 'clip.mp4'
+    length = elapsed / rate
+    subprocess.run(
+        [
+            *ffmpeg, '-f', 'concat', '-safe', '1', '-i', 'image.txt', '-i', 'montage.wav', '-i', 'banner.png',
+            '-filter_complex_threads', '1', '-filter_complex', '[0:v][2:v]overlay=72:160,ass=captions.ass[video]',
+            '-map', '[video]', '-map', '1:a:0', '-t', f'{length:.1f}',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-movflags', '+faststart', video,
+        ],
+        cwd=folder, check=True,
+    )
+    actual_length = core.require_tiktok_duration(video)
+    if actual_length > seconds or abs(actual_length - length) > 1 / fps:
+        raise ValueError(f'El montaje no pudo renderizarse con la duración prevista de {length:g} segundos.')
+    return video, cuts, actual_length, plan
+
+
+def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrite=True, editor_model=None):
     link = urlsplit(url)
     host = link.hostname or ''
     domains = ('youtube.com', 'youtu.be', 'x.com', 'twitter.com')
@@ -167,6 +242,11 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
         raise ValueError('Introduce una URL de YouTube o X.')
     if start is not None and (not math.isfinite(start) or start < 0):
         raise ValueError('--start debe ser un número de segundos mayor o igual a cero.')
+    if editor_model is not None:
+        if start is not None:
+            raise ValueError('--editor-model no se puede combinar con --start.')
+        if not shutil.which('opencode'):
+            raise ValueError('Instala OpenCode V2 para usar --editor-model.')
     if not core.TIKTOK_MIN_SECONDS < seconds <= MAX_CLIP_SECONDS:
         raise ValueError('--duration debe ser mayor a 60 y como máximo 90 segundos.')
     if out is None:
@@ -215,6 +295,20 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
         draw.multiline_text((450, 73), '\n'.join(lines), font=font, fill='white',
                             anchor='mm', align='center', spacing=5)
 
+        if editor_model is not None:
+            try:
+                video, cuts, length, plan = render_editorial(source, folder, banner, title, seconds, editor_model)
+            except subprocess.CalledProcessError as exc:
+                raise RuntimeError('FFmpeg no pudo preparar o montar el corto editorial.') from exc
+            draft = folder / 'montaje.json'
+            core.write_json(draft, {**plan, 'source_url': url, 'duration_seconds': length})
+            if overwrite:
+                video.replace(out)
+            else:
+                out.hardlink_to(video)
+            draft.replace(out.with_suffix('.montaje.json'))
+            return out, title, cuts, length
+
         try:
             total = core.duration(source)
             automatic = start is None
@@ -248,11 +342,7 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
                     cuts = select_montage(transcript, title, total, seconds) or cuts
 
             banner.save(folder / 'banner.png')
-            layout = (
-                '[0:v]scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,'
-                'pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=0x101e31,setsar=1[vertical];'
-                '[vertical][1:v]overlay=72:160'
-            )
+            layout = f'[0:v]{VERTICAL_FRAME}[vertical];[vertical][1:v]overlay=72:160'
             files = []
             has_captions = False
             for index, (cut_start, cut_end) in enumerate(cuts):
