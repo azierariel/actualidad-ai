@@ -43,7 +43,7 @@ def buffer_graphql(headers, query, variables):
     return payload['data']
 
 
-def queue_video(video, caption, ai_generated=False):
+def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
     key = os.getenv('BUFFER_API_KEY', '').strip()
     channel_id = os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip()
     label_enabled = os.getenv('BUFFER_TIKTOK_AI_LABEL', 'true').strip().lower() == 'true'
@@ -62,6 +62,8 @@ def queue_video(video, caption, ai_generated=False):
         for block in iter(lambda: media.read(1024 * 1024), b''):
             digest.update(block)
         video_hash = digest.hexdigest()
+        if expected_sha256 is not None and video_hash != expected_sha256:
+            raise ValueError('El MP4 no coincide con el montaje aprobado.')
         media.seek(0)
 
         review_file = video.with_name('review.json')

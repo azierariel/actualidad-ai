@@ -3,10 +3,20 @@ from pathlib import Path
 from . import clip, core
 
 
-def publish_tiktok(video, caption, ai_generated=False):
+def publish_tiktok(video, caption=None, ai_generated=False, *, editorial_caption=False):
     from .tiktok import queue_video
 
-    post, receipt = queue_video(video, caption, ai_generated)
+    expected_sha256 = None
+    if editorial_caption:
+        plan = core.read_json(video.with_suffix('.montaje.json'))
+        review = plan['editorial_review']
+        caption = review.get('caption')
+        if review.get('approved') is not True or review.get('issues') != [] or not caption:
+            raise ValueError('El corto necesita aprobación editorial y una descripción para Buffer.')
+        expected_sha256 = plan.get('video_sha256')
+        if not expected_sha256:
+            raise ValueError('El manifiesto no identifica el MP4 aprobado.')
+    post, receipt = queue_video(video, caption, ai_generated, expected_sha256=expected_sha256)
     print(f"Enviado a la cola automática de TikTok en Buffer: {post['id']} "
           f"({post['dueAt'] or 'hora pendiente'}). Comprobante: {receipt}")
 
@@ -22,8 +32,12 @@ def main():
     q=sub.add_parser('buscar-corto', help='Busca en un canal autorizado de YouTube y genera un borrador de corto')
     q.add_argument('query')
     q.add_argument('--channel', required=True, help='ID UC… de un canal con permiso de reutilización')
+    q.add_argument('--creative-commons-only', action='store_true',
+                   help='Solo considera videos que YouTube identifica como Creative Commons')
     q.add_argument('--out', type=Path, default=Path('work'), help='Carpeta para los candidatos y el MP4')
     q.add_argument('--editor-model', help='Modelo con visión de OpenCode (proveedor/modelo)')
+    q.add_argument('--confirm-publish', action='store_true',
+                   help='Encola un corto tras la aprobación del revisor editorial')
     q=sub.add_parser('trends', help='Consulta tendencias de X por ubicación')
     q.add_argument('--woeid', type=int, default=1, help='Identificador de ubicación (1: mundial)')
     q.add_argument('--limit', type=int, default=20, help='Cantidad de tendencias (1–50)')
@@ -36,13 +50,17 @@ def main():
                    help='Duración máxima en segundos, mayor a 60 y hasta 90 (por defecto: %(default)s)')
     q.add_argument('--title', help='Texto del zócalo (título del video si se omite)')
     q.add_argument('--out', help='Archivo MP4 de salida (por defecto: work/corto-<id>.mp4)')
+    q.add_argument('--source-dir', type=Path, help='Carpeta con la descarga y sus metadatos')
     q.add_argument('--editor-model', help='Modelo con visión de OpenCode (proveedor/modelo)')
     q.add_argument('--confirm-publish', action='store_true',
                    help='Confirma que tienes derechos y quieres encolar el corto automáticamente en TikTok')
     q.add_argument('--caption', help='Texto para TikTok (por defecto: título y hashtags del canal)')
     q=sub.add_parser('publish-tiktok', help='Envía un MP4 a la cola automática de TikTok en Buffer')
     q.add_argument('video', type=Path)
-    q.add_argument('--caption', required=True, help='Texto de la publicación')
+    description = q.add_mutually_exclusive_group(required=True)
+    description.add_argument('--caption', help='Texto de la publicación')
+    description.add_argument('--editorial-caption', action='store_true',
+                             help='Usa la descripción del manifiesto del corto aprobado por OpenCode')
     q.add_argument('--ai-generated', action='store_true', help='Activa la etiqueta de contenido generado con IA')
     q.add_argument('--confirm-publish', action='store_true', required=True,
                    help='Confirma que revisaste el video, tienes derechos y quieres publicarlo')
@@ -64,20 +82,40 @@ def main():
             print(core.render(draft,folder,small=a.small))
         elif a.cmd=='youtube': core.write_json(a.out,core.youtube(a.query))
         elif a.cmd=='buscar-corto':
-            candidates = core.youtube_clip_candidates(a.query, a.channel)
+            if a.confirm_publish and not a.editor_model:
+                raise ValueError('--confirm-publish requiere --editor-model.')
+            candidates = core.youtube_clip_candidates(
+                a.query, a.channel, creative_commons_only=a.creative_commons_only,
+            )
             for candidate in candidates:
                 candidate['output'] = f"corto-{core.source_id(candidate['url'])}.mp4"
             core.write_json(a.out / 'youtube-candidatos.json', candidates)
+            failures = 0
             for candidate in candidates:
                 output = a.out / candidate['output']
+                if output.exists() and not a.confirm_publish:
+                    continue
+                if a.confirm_publish and any(a.out.glob(f'{output.stem}.*.tiktok.json')):
+                    continue
                 if not output.exists():
-                    video, _, _, _ = clip.make_clip(
-                        candidate['url'], None, None, output, overwrite=False, editor_model=a.editor_model,
-                    )
-                    print(video)
-                    break
+                    try:
+                        clip.make_clip(
+                            candidate['url'], None, None, output, overwrite=False, editor_model=a.editor_model,
+                        )
+                    except (ValueError, RuntimeError) as exc:
+                        if not a.confirm_publish:
+                            raise
+                        print(f"{candidate['url']}: {exc}", file=sys.stderr)
+                        failures += 1
+                        if failures == 3:
+                            raise ValueError('Ninguno de los tres candidatos superó el montaje y la revisión.') from exc
+                        continue
+                if a.confirm_publish:
+                    publish_tiktok(output, editorial_caption=True)
+                print(output.absolute())
+                break
             else:
-                raise ValueError('No hay videos recientes, de más de 60 segundos y sin procesar en ese canal.')
+                raise ValueError('No hay más candidatos recientes, de más de 60 segundos y sin procesar en ese canal.')
         elif a.cmd=='trends':
             trends=core.x_trends(a.woeid, a.limit)
             core.write_json(a.out, trends)
@@ -92,7 +130,7 @@ def main():
                 raise ValueError('Revisa el montaje editorial y luego usa publish-tiktok.')
             video, title, cuts, length = clip.make_clip(
                 a.url, a.start, a.title, a.out, seconds=a.duration, overwrite=not a.confirm_publish,
-                editor_model=a.editor_model,
+                editor_model=a.editor_model, source_dir=a.source_dir,
             )
             spans = ', '.join(f'{start:.2f}–{end:.2f}' for start, end in cuts)
             label = 'Audio del original' if a.editor_model else 'Fragmentos del original'
@@ -102,7 +140,7 @@ def main():
                 caption = a.caption if a.caption is not None else f'{title}\n\n#WarNews #GlobalSecurity #WorldNews'
                 publish_tiktok(video, caption)
         elif a.cmd=='publish-tiktok':
-            publish_tiktok(a.video, a.caption, a.ai_generated)
+            publish_tiktok(a.video, a.caption, a.ai_generated, editorial_caption=a.editorial_caption)
         elif a.cmd=='plan': core.write_json(a.out,core.plan(a.topic,core.read_json(a.sources),core.read_json(a.clips) if a.clips else []))
         elif a.cmd=='render': print(core.render(core.read_json(a.draft),a.out,a.offline,a.small))
         elif a.cmd=='approve':

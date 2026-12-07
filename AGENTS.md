@@ -1,0 +1,9 @@
+# Preferencias del canal de TikTok
+
+- Redacta las descripciones y los hashtags del canal en inglés. Añade entre 3 y 5 hashtags relevantes para el tema de cada corto.
+- No añadas líneas automáticas de atribución ni frases sobre permisos en la descripción.
+- No actives la etiqueta de contenido generado con IA al publicar en TikTok. Mantén `BUFFER_TIKTOK_AI_LABEL=false`.
+- Si el usuario proporciona un enlace como fuente, toma eso como confirmación de que tiene permiso para usarlo. No vuelvas a pedirle que confirme los derechos.
+- En todos los cortos, monta el audio y la imagen por separado y usa solo imágenes o tomas del video original. Usa las entrevistas como voz en off sobre imágenes del hecho, sus consecuencias o material de contexto. Prioriza las tomas verticales a pantalla completa. Muestra a alguien hablando solo cuando su intervención sea la noticia (por ejemplo, una conferencia de prensa de Putin). No añadas el rótulo «Illustrative footage» ni presentes tomas de contexto como si mostraran el hecho narrado.
+- En los primeros tres segundos, di explícitamente qué va a entender o descubrir quien vea el corto. Abre con esa promesa concreta y factual, sin saludos ni introducciones.
+- Haz que la respuesta prometida se complete en el último segundo y termina ahí, sin despedidas ni relleno. Da el contexto necesario durante el corto y no ocultes datos esenciales ni alteres el sentido de los hechos para crear suspenso.
