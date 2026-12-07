@@ -1,22 +1,36 @@
 # Actualidad AI
 
-MVP en Python para producir noticias explicadas en español, con narración original, fuentes, fragmentos autorizados y video vertical de 65–90 segundos. El resultado es un borrador editorial, no una publicación automática ni una garantía de monetización.
+Convierte un video de YouTube o X en un corto vertical de más de 60 segundos y hasta 90. Basta con pasar el enlace.
 
 ## Inicio rápido (Linux)
 
 ```bash
-sudo apt-get install ffmpeg espeak fonts-dejavu-core
+sudo apt-get install ffmpeg fonts-dejavu-core
 python -m venv .venv
 source .venv/bin/activate
-pip install -e '.[test,transcribe]'
-cp .env.example .env
-actualidad render examples/demo.json --offline --small --out work/demo
-pytest -q
+pip install -e '.[clip]'
+actualidad 'URL_DEL_VIDEO'
 ```
 
-La demo usa voz local eSpeak y referencias ficticias, sin credenciales ni internet. No se debe publicar. El modo normal exporta 1080×1920, H.264/AAC, 30 fps. Configura OPENAI_API_KEY y, opcionalmente, YOUTUBE_API_KEY en `.env`. Los modelos y la voz son configurables; las llamadas a las APIs son de pago según proveedor.
+El MP4 se guarda en `work/corto-<id>.mp4`, con zócalo y subtítulos integrados. Por defecto Whisper transcribe localmente el video antes de cortar. El programa usa reglas de relevancia para buscar un gancho, contexto y cierre entre frases completas, une tres tramos separados cuando encuentra una combinación que cabe entre más de 60 y hasta 90 segundos, y ajusta los subtítulos a cada corte. Si no encuentra una combinación, toma un tramo corrido: cerca del momento más repetido si YouTube lo indica, o desde el principio. Si el tramo disponible dura 60 segundos o menos, el comando lo rechaza.
+
+`--start` fuerza un recorte corrido. También puedes ajustar `--duration`, `--title` y `--out`. Se conserva el encuadre del original dentro de un MP4 vertical de 1080×1920. Usa videos propios o con permiso de reutilización.
+
+La instalación local usa FFmpeg con `libass`, fuentes DejaVu y, para YouTube, [Deno 2.3+ o Node.js 22+](https://github.com/yt-dlp/yt-dlp/wiki/EJS) en el `PATH`. La primera transcripción descarga el modelo `small` de Whisper; no se necesita una clave de API.
+
+## Tendencias en X
+
+Puedes consultar tendencias manualmente en [Explorar](https://x.com/explore) y pegar una URL en `actualidad clip`. Para consultar tendencias por CLI, configura `X_BEARER_TOKEN` en `.env` con el token de una app de [X Developer](https://console.x.com/). La API [cobra por consulta](https://docs.x.com/x-api/getting-started/pricing).
+
+```bash
+actualidad trends --woeid 1 --limit 10 --out work/trends.json
+```
+
+`1` consulta tendencias mundiales; para otra región usa su [WOEID](https://docs.x.com/x-api/trends/trend-locations/introduction). El JSON guarda la ubicación, las tendencias en el orden de X, el volumen cuando está disponible y un enlace para buscar cada tema entre publicaciones con video. Abre el resultado de interés y pasa la URL de la publicación a `actualidad clip`.
 
 ## Ejecución diaria
+
+Para el flujo editorial, configura `OPENAI_API_KEY` y, opcionalmente, `YOUTUBE_API_KEY` en `.env`. La demo editorial (`actualidad render examples/demo.json --offline --small --out work/demo`) usa eSpeak y referencias ficticias.
 
 ```bash
 actualidad daily --feeds examples/feeds.json --out "work/$(date +%F)"
@@ -51,7 +65,29 @@ Si la narración queda fuera de 65–90 segundos, ajustar el guion y volver a re
 actualidad approve work/video --confirm-facts-rights-originality-label-quality
 ```
 
-Solo usar el comando anterior después de la revisión. Subir manualmente desde https://www.tiktok.com/tiktokstudio y activar la etiqueta de IA cuando corresponda. La aprobación local no equivale a aprobación de TikTok. La publicación directa vía API requiere auditoría y no está destinada a herramientas de uso interno o privado; por eso no se incluye un bot de publicación.
+Solo usar el comando anterior después de la revisión. Puedes subir manualmente desde [TikTok Studio](https://www.tiktok.com/tiktokstudio) o usar la integración con Buffer.
+
+## Publicación automática en TikTok
+
+Conecta tu cuenta de TikTok a Buffer y configura al menos un horario de publicación. En `.env`, agrega una [clave de Buffer](https://publish.buffer.com/settings/api) con permisos `account:read`, `assets:write` y `posts:write` en `BUFFER_API_KEY`. Guarda el ID del canal TikTok en `BUFFER_TIKTOK_CHANNEL_ID` (puedes consultarlo con [Get Organizations](https://developers.buffer.com/examples/get-organizations.html) y [Get Channels](https://developers.buffer.com/examples/get-channels.html)).
+
+```bash
+actualidad publish-tiktok work/clip.mp4 --caption 'Texto de la publicación' --confirm-publish
+```
+
+El comando sube el MP4 (más de 60 segundos y hasta 100 MiB) y lo coloca en la siguiente franja de la cola de Buffer, que lo publica automáticamente en TikTok. Usa `--confirm-publish` solo con videos revisados y con derechos de publicación. Los renders del flujo editorial requieren `approve`.
+
+`BUFFER_TIKTOK_AI_LABEL=false` en `.env` desactiva la etiqueta de contenido generado con IA de todas las publicaciones nuevas, incluso si se usa `--ai-generated` o si `review.json` marca el video como generado con IA. Con el ajuste en `true` o sin definir, se conserva el comportamiento de `--ai-generated` y `review.json`.
+
+Para recortar y encolar en una sola ejecución, autoriza la publicación del corto generado a partir de un video propio o autorizado:
+
+```bash
+actualidad clip 'URL_DEL_VIDEO' --out work/clip-nuevo.mp4 --confirm-publish
+```
+
+En ese modo la ruta de salida debe ser nueva. Si ya revisaste un MP4 existente o solo falló la subida, envíalo con `publish-tiktok`. El texto de la publicación usa el título y los hashtags del canal salvo que indiques `--caption`.
+
+El comprobante local `*.tiktok.json` registra el ID y el estado devuelto por Buffer. Si la programación queda sin confirmar, revisa la cola de Buffer antes de volver a enviarlo. Que un video entre en la cola no significa que ya esté publicado.
 
 ## Docker
 
@@ -59,10 +95,27 @@ Solo usar el comando anterior después de la revisión. Subir manualmente desde 
 docker build -t actualidad-ai .
 mkdir -p work
 docker run --rm -v "$PWD/work:/app/work" actualidad-ai render examples/demo.json --offline --small --out work/demo
+docker run --rm -v "$PWD/work:/app/work" -v actualidad-modelos:/root/.cache/huggingface \
+  actualidad-ai 'URL_DEL_VIDEO'
 # Con claves: docker run --rm --env-file .env -v "$PWD/work:/app/work" actualidad-ai daily --feeds examples/feeds.json --out work/today
 ```
 
-El Dockerfile instala la versión base, no Whisper (instalar extra `transcribe` si se necesita). Para fuentes o clips propios, montar los directorios correspondientes. Para automatizar, ejecutar `daily` mediante cron o un job de Cloud Run con credenciales en Secret Manager y un volumen o exportación persistente; no se incluye infraestructura desplegada ni programación activa.
+La imagen incluye Deno y Whisper. Para fuentes o clips propios del flujo editorial, montar los directorios correspondientes. Para automatizar, ejecutar `daily` mediante cron o un job de Cloud Run con credenciales en Secret Manager y un volumen o exportación persistente; no se incluye infraestructura desplegada ni programación activa.
+
+### Docker Cloud Sandboxes
+
+Con [acceso cloud activo](https://docs.docker.com/ai/sandboxes/cloud/#prerequisites), `sbx` 0.45+ y `YOUTUBE_API_KEY` en `.env` o en el entorno:
+
+```bash
+sbx login
+sbx --cloud diagnose
+bash scripts/cloud-corto.sh 'ukraine war'                         # solo búsqueda
+bash scripts/cloud-corto.sh 'ukraine war' 'ID_DEL_CANAL_AUTORIZADO' # búsqueda y borrador MP4
+```
+
+Con un canal, el script usa `buscar-corto`: toma el resultado más relevante de las últimas 72 horas en ese canal que dure más de 60 segundos y no esté en directo. El ID del canal empieza con `UC`. El MP4 es un borrador hecho con el recortador actual; hay que revisar el montaje de imagen y audio antes de publicarlo. Para publicar un MP4 revisado se puede usar `publish-tiktok`.
+
+El script crea un sandbox nuevo por ejecución (cómputo facturado por Docker): 2 vCPU y 4 GiB para búsqueda, o 4 vCPU y 8 GiB para transcripción y render. Sube solo los archivos de la aplicación y pasa la clave de YouTube al ejecutar el contenedor. Copia los resultados a `work/actualidad-…/` y elimina el sandbox. Si la transferencia falla, se puede recuperar la carpeta `output` antes de que expire a las dos horas. El script se puede invocar desde un planificador externo; cada sandbox arranca sin historial de ejecuciones anteriores.
 
 ## Reglas y límites
 

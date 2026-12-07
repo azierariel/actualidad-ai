@@ -2,6 +2,7 @@ import json, os, re, hashlib, subprocess, textwrap
 from pathlib import Path
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
+from urllib.parse import urlencode
 import xml.etree.ElementTree as ET
 import requests
 from PIL import Image, ImageDraw, ImageFont
@@ -9,6 +10,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 MIN_SECONDS, MAX_SECONDS = 65, 90
+TIKTOK_MIN_SECONDS = 60
 
 def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
@@ -20,8 +22,31 @@ def write_json(path, data):
 def run(*args):
     subprocess.run([str(x) for x in args], check=True, stdout=subprocess.DEVNULL)
 
-def duration(path):
-    return float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(path)], text=True).strip())
+def duration(path, *, video_only=False):
+    streams = ['-select_streams', 'V:0'] if video_only else []
+    entry = 'stream=duration' if video_only else 'format=duration'
+    result = subprocess.check_output(
+        ['ffprobe', '-v', 'error', *streams, '-show_entries', entry,
+         '-of', 'default=noprint_wrappers=1:nokey=1', str(path)],
+        text=True,
+    )
+    return float(result.strip())
+
+def require_tiktok_duration(path):
+    try:
+        seconds = duration(path, video_only=True)
+    except (subprocess.CalledProcessError, ValueError) as exc:
+        raise ValueError(f'No se pudo comprobar la duración del video: {path}') from exc
+    if not seconds > TIKTOK_MIN_SECONDS:
+        raise ValueError('El video debe durar más de un minuto.')
+    return seconds
+
+def transcribe(path, model):
+    from faster_whisper import WhisperModel
+
+    whisper = WhisperModel(model, device='cpu', compute_type='int8')
+    segments, _ = whisper.transcribe(str(path), word_timestamps=True, vad_filter=True)
+    return segments
 
 def source_id(url):
     return hashlib.sha256(url.encode()).hexdigest()[:12]
@@ -58,13 +83,86 @@ def discover(feeds, limit=30, hours=48):
             print(f'Feed skipped: {feed}: {exc}')
     return sorted(items.values(),key=lambda x:x['published'],reverse=True)[:limit]
 
-def youtube(query, max_results=10, hours=72):
+def youtube_request(resource, params):
+    key = os.getenv('YOUTUBE_API_KEY', '').strip()
+    if not key:
+        raise ValueError('Configura YOUTUBE_API_KEY en .env.')
+    response = requests.get(
+        f'https://www.googleapis.com/youtube/v3/{resource}',
+        params=params, headers={'X-Goog-Api-Key': key}, timeout=30,
+    )
+    if not response.ok:
+        raise RuntimeError(f'YouTube API HTTP {response.status_code}')
+    return response.json().get('items', [])
+
+
+def youtube(query, max_results=10, hours=72, *, channel_id=None):
     from datetime import timedelta
-    key=os.environ.get('YOUTUBE_API_KEY')
-    if not key: raise ValueError('Set YOUTUBE_API_KEY')
-    r=requests.get('https://www.googleapis.com/youtube/v3/search', params={'key':key,'part':'snippet','type':'video','q':query,'order':'relevance','maxResults':min(50,max_results),'publishedAfter':(datetime.now(timezone.utc)-timedelta(hours=hours)).isoformat().replace('+00:00','Z')},timeout=30)
-    if not r.ok: raise RuntimeError(f'YouTube API HTTP {r.status_code}')
-    return [{'id':x['id']['videoId'],'url':'https://www.youtube.com/watch?v='+x['id']['videoId'],'title':x['snippet']['title'],'channel':x['snippet']['channelTitle'],'published':x['snippet']['publishedAt'],'description':x['snippet']['description'],'status':'research_only'} for x in r.json().get('items',[])]
+
+    params = {
+        'part': 'snippet', 'type': 'video', 'q': query, 'order': 'relevance',
+        'maxResults': min(50, max_results),
+        'publishedAfter': (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat().replace('+00:00', 'Z'),
+    }
+    if channel_id is not None:
+        params['channelId'] = channel_id
+    items = youtube_request('search', params)
+    return [{'id':x['id']['videoId'],'url':'https://www.youtube.com/watch?v='+x['id']['videoId'],'title':x['snippet']['title'],'channel':x['snippet']['channelTitle'],'published':x['snippet']['publishedAt'],'description':x['snippet']['description'],'status':'research_only'} for x in items]
+
+
+def youtube_clip_candidates(query, channel_id):
+    if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', channel_id):
+        raise ValueError('--channel debe ser el ID de un canal de YouTube (empieza con UC).')
+    candidates = youtube(query, channel_id=channel_id)
+    if not candidates:
+        return []
+    details = youtube_request('videos', {
+        'part': 'contentDetails,snippet',
+        'id': ','.join(video['id'] for video in candidates),
+        'fields': 'items(id,contentDetails/duration,snippet(channelId,liveBroadcastContent))',
+    })
+    durations = {}
+    for video in details:
+        snippet = video['snippet']
+        if snippet['channelId'] != channel_id or snippet['liveBroadcastContent'] != 'none':
+            continue
+        duration = re.fullmatch(
+            r'P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?',
+            video['contentDetails']['duration'],
+        )
+        if duration:
+            days, hours, minutes, seconds = (int(value or 0) for value in duration.groups())
+            durations[video['id']] = ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+    return [
+        {**video, 'duration_seconds': durations[video['id']]}
+        for video in candidates if durations.get(video['id'], 0) > TIKTOK_MIN_SECONDS
+    ]
+
+def x_trends(woeid, limit):
+    if not 1 <= woeid <= 2_147_483_647 or not 1 <= limit <= 50:
+        raise ValueError('--woeid debe ser un identificador positivo y --limit debe estar entre 1 y 50.')
+    token = os.getenv('X_BEARER_TOKEN', '').strip()
+    if not token:
+        raise ValueError('Configura X_BEARER_TOKEN en .env.')
+    response = requests.get(
+        f'https://api.x.com/2/trends/by/woeid/{woeid}',
+        headers={'Authorization': f'Bearer {token}'},
+        params={'max_trends': limit}, timeout=30,
+    )
+    if not response.ok:
+        raise RuntimeError(f'X devolvió HTTP {response.status_code} al consultar tendencias.')
+    payload = response.json()
+    if 'data' not in payload and payload.get('errors'):
+        raise RuntimeError('X no pudo devolver las tendencias para esa ubicación.')
+    trends = []
+    for item in payload.get('data', []):
+        query = urlencode({'q': f"{item['trend_name']} filter:videos", 'f': 'live'})
+        trends.append({**item, 'video_search_url': f'https://x.com/search?{query}'})
+    return {
+        'fetched_at': datetime.now(timezone.utc).isoformat(),
+        'location': payload.get('meta', {}).get('location', {'woeid': woeid}),
+        'trends': trends,
+    }
 
 def api(endpoint, payload, binary=False):
     key=os.environ.get('OPENAI_API_KEY')

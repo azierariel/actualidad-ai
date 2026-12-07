@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!pyproject.toml
+!actualidad/
+!actualidad/*.py
+!examples/
+!examples/*.json

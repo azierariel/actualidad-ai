@@ -5,7 +5,9 @@ description = "Editorial pipeline for Spanish-language vertical news videos"
 requires-python = ">=3.10"
 dependencies = ["requests>=2.31,<3", "Pillow>=10,<13", "python-dotenv>=1,<2"]
 [project.optional-dependencies]
-transcribe = ["faster-whisper>=1.1,<2"]
+# PyAV 19 removed the metadata_errors argument used by faster-whisper.
+transcribe = ["faster-whisper>=1.1,<2", "av<19"]
+clip = ["actualidad-ai[transcribe]", "yt-dlp[default]>=2025.11.12"]
 test = ["pytest>=8,<10"]
 [project.scripts]
 actualidad = "actualidad.cli:main"
