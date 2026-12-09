@@ -46,7 +46,6 @@ def buffer_graphql(headers, query, variables):
 def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
     key = os.getenv('BUFFER_API_KEY', '').strip()
     channel_id = os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip()
-    label_enabled = os.getenv('BUFFER_TIKTOK_AI_LABEL', 'true').strip().lower() == 'true'
     if not key or not channel_id:
         raise ValueError('Configura BUFFER_API_KEY y BUFFER_TIKTOK_CHANNEL_ID en .env.')
     if video.suffix.lower() != '.mp4' or not video.is_file():
@@ -117,7 +116,7 @@ def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
             'schedulingType': 'automatic',
             'mode': 'addToQueue',
             'assets': [{'video': {'id': asset['id']}}],
-            'metadata': {'tiktok': {'isAiGenerated': label_enabled and ai_generated}},
+            'metadata': {'tiktok': {'isAiGenerated': ai_generated}},
         }})['createPost']
     except (requests.RequestException, ValueError, KeyError, RuntimeError) as exc:
         raise RuntimeError(

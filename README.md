@@ -96,7 +96,7 @@ El comando sube el MP4 (más de 60 segundos y hasta 100 MiB) y lo coloca en la s
 
 Para un montaje de OpenCode, `publish-tiktok --editorial-caption` usa la descripción en inglés y los hashtags del manifiesto. El comando requiere la aprobación explícita y comprueba que el MP4 coincida con el que aprobó el revisor.
 
-`BUFFER_TIKTOK_AI_LABEL=false` en `.env` desactiva la etiqueta de contenido generado con IA de todas las publicaciones nuevas, incluso si se usa `--ai-generated` o si `review.json` marca el video como generado con IA. Con el ajuste en `true` o sin definir, se conserva el comportamiento de `--ai-generated` y `review.json`.
+La etiqueta de IA se decide por video según las [reglas de TikTok](https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content). Usa `publish-tiktok --ai-generated` si el video contiene imagen, audio o escenas realistas generados o modificados sustancialmente con IA. Para `video.mp4` con una revisión aprobada, Buffer también recibe la etiqueta si `review.json` indica `ai_generated: true`. Recortar o subtitular material original con ayuda de IA no exige la etiqueta.
 
 Para recortar y encolar en una sola ejecución, autoriza la publicación del corto generado a partir de un video propio o autorizado:
 
@@ -132,7 +132,7 @@ bash scripts/cloud-corto.sh 'ukraine war'                         # solo búsque
 bash scripts/cloud-corto.sh 'ukraine war' 'ID_DEL_CANAL_AUTORIZADO' # búsqueda y borrador MP4
 ```
 
-Con un canal, el script usa `buscar-corto`: toma el resultado más relevante de las últimas 72 horas en ese canal que dure más de 60 segundos y no esté en directo. El ID del canal empieza con `UC`. El MP4 es un borrador hecho con el recortador actual; hay que revisar el montaje de imagen y audio antes de publicarlo. Para publicar un MP4 revisado se puede usar `publish-tiktok`.
+Con un canal, el script usa `buscar-corto`: toma el resultado más relevante de las últimas 72 horas en ese canal que dure más de 60 segundos y no esté en directo. El ID del canal empieza con `UC`. OpenCode monta el corto y revisa el resultado con DeepSeek V4P1 Flash en Fireworks. Para este modo, configura un secreto de Docker Cloud que exponga `FIREWORKS_API_KEY` al sandbox. El MP4 solo se exporta si Fireworks lo aprueba. Para publicar un MP4 revisado se puede usar `publish-tiktok`.
 
 El script crea un sandbox nuevo por ejecución (cómputo facturado por Docker): 2 vCPU y 4 GiB para búsqueda, o 4 vCPU y 8 GiB para transcripción y render. Sube solo los archivos de la aplicación y pasa la clave de YouTube al ejecutar el contenedor. Copia los resultados a `work/actualidad-…/` y elimina el sandbox. Si la transferencia falla, se puede recuperar la carpeta `output` antes de que expire a las dos horas. El script se puede invocar desde un planificador externo; cada sandbox arranca sin historial de ejecuciones anteriores.
 

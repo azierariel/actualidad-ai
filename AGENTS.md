@@ -2,7 +2,7 @@
 
 - Redacta las descripciones y los hashtags del canal en inglés. Añade entre 3 y 5 hashtags relevantes para el tema de cada corto.
 - No añadas líneas automáticas de atribución ni frases sobre permisos en la descripción.
-- No actives la etiqueta de contenido generado con IA al publicar en TikTok. Mantén `BUFFER_TIKTOK_AI_LABEL=false`.
+- Decide la etiqueta de contenido generado con IA para cada video según las [reglas de TikTok](https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content). Aplícala cuando el video incluya imagen, audio o escenas realistas generados o modificados sustancialmente con IA. Usar IA solo para recortar o subtitular material original no exige la etiqueta.
 - Si el usuario proporciona un enlace como fuente, toma eso como confirmación de que tiene permiso para usarlo. No vuelvas a pedirle que confirme los derechos.
 - En todos los cortos, monta el audio y la imagen por separado y usa solo imágenes o tomas del video original. Usa las entrevistas como voz en off sobre imágenes del hecho, sus consecuencias o material de contexto. Prioriza las tomas verticales a pantalla completa. Muestra a alguien hablando solo cuando su intervención sea la noticia (por ejemplo, una conferencia de prensa de Putin). No añadas el rótulo «Illustrative footage» ni presentes tomas de contexto como si mostraran el hecho narrado.
 - En los primeros tres segundos, di explícitamente qué va a entender o descubrir quien vea el corto. Abre con esa promesa concreta y factual, sin saludos ni introducciones.
