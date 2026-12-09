@@ -110,6 +110,14 @@ def youtube(query, max_results=10, hours=72, *, channel_id=None):
     return [{'id':x['id']['videoId'],'url':'https://www.youtube.com/watch?v='+x['id']['videoId'],'title':x['snippet']['title'],'channel':x['snippet']['channelTitle'],'published':x['snippet']['publishedAt'],'description':x['snippet']['description'],'status':'research_only'} for x in items]
 
 
+def youtube_duration(value):
+    match = re.fullmatch(r'P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?', value)
+    if not match:
+        return 0
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+
+
 def youtube_clip_candidates(query, channel_id, *, creative_commons_only=False):
     if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', channel_id):
         raise ValueError('--channel debe ser el ID de un canal de YouTube (empieza con UC).')
@@ -128,13 +136,7 @@ def youtube_clip_candidates(query, channel_id, *, creative_commons_only=False):
             continue
         if creative_commons_only and video.get('status', {}).get('license') != 'creativeCommon':
             continue
-        duration = re.fullmatch(
-            r'P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?',
-            video['contentDetails']['duration'],
-        )
-        if duration:
-            days, hours, minutes, seconds = (int(value or 0) for value in duration.groups())
-            durations[video['id']] = ((days * 24 + hours) * 60 + minutes) * 60 + seconds
+        durations[video['id']] = youtube_duration(video['contentDetails']['duration'])
     return [
         {**video, 'duration_seconds': durations[video['id']]}
         for video in candidates if durations.get(video['id'], 0) > TIKTOK_MIN_SECONDS

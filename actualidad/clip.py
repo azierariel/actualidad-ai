@@ -305,8 +305,34 @@ def render_editorial_plan(source, original_audio, transcript, plan, audio_cuts, 
     plan['speech_pauses'] = pauses
 
     fps = editorial.FRAMES_PER_SECOND
+    image_track = render_image_track(source, video_cuts, plan['video'], shot_lengths, folder)
+    banner.save(folder / 'banner.png')
+    subtitle_file = folder / 'captions.ass'
+    subtitle_file.write_text(SUBTITLE_HEADER + ''.join(captions), encoding='utf-8')
+    video = folder / 'clip.mp4'
+    length = elapsed / rate
+    subprocess.run(
+        [
+            *ffmpeg, '-f', 'concat', '-safe', '1', '-i', image_track, '-i', 'montage.wav', '-i', 'banner.png',
+            '-filter_complex_threads', '1', '-filter_complex', '[0:v][2:v]overlay=72:160,ass=captions.ass[video]',
+            '-map', '[video]', '-map', '1:a:0', '-t', f'{length:.1f}',
+            '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-pix_fmt', 'yuv420p',
+            '-c:a', 'aac', '-movflags', '+faststart', video,
+        ],
+        cwd=folder, check=True,
+    )
+    actual_length = core.require_tiktok_duration(video)
+    if actual_length > seconds or abs(actual_length - length) > 1 / fps:
+        raise ValueError(f'El montaje no pudo renderizarse con la duración prevista de {length:g} segundos.')
+    return video, cuts, actual_length, subtitle_file
+
+
+def render_image_track(source, video_cuts, shots, shot_lengths, folder):
+    ffmpeg = ['ffmpeg', '-hide_banner', '-loglevel', 'error']
+    fps = editorial.FRAMES_PER_SECOND
+    rate = editorial.TICKS_PER_SECOND
     parts = []
-    for index, ((start, end), cut) in enumerate(zip(video_cuts, plan['video'])):
+    for index, ((start, end), cut) in enumerate(zip(video_cuts, shots)):
         part = folder / f'image-{index}.mp4'
         output_ticks = shot_lengths[index]
         cut['duration_seconds'] = output_ticks / rate
@@ -333,26 +359,9 @@ def render_editorial_plan(source, original_audio, transcript, plan, audio_cuts, 
         )
         parts.append(part)
 
-    (folder / 'image.txt').write_text(''.join(f"file '{part.name}'\n" for part in parts), encoding='utf-8')
-    banner.save(folder / 'banner.png')
-    subtitle_file = folder / 'captions.ass'
-    subtitle_file.write_text(SUBTITLE_HEADER + ''.join(captions), encoding='utf-8')
-    video = folder / 'clip.mp4'
-    length = elapsed / rate
-    subprocess.run(
-        [
-            *ffmpeg, '-f', 'concat', '-safe', '1', '-i', 'image.txt', '-i', 'montage.wav', '-i', 'banner.png',
-            '-filter_complex_threads', '1', '-filter_complex', '[0:v][2:v]overlay=72:160,ass=captions.ass[video]',
-            '-map', '[video]', '-map', '1:a:0', '-t', f'{length:.1f}',
-            '-c:v', 'libx264', '-preset', 'veryfast', '-threads', '2', '-pix_fmt', 'yuv420p',
-            '-c:a', 'aac', '-movflags', '+faststart', video,
-        ],
-        cwd=folder, check=True,
-    )
-    actual_length = core.require_tiktok_duration(video)
-    if actual_length > seconds or abs(actual_length - length) > 1 / fps:
-        raise ValueError(f'El montaje no pudo renderizarse con la duración prevista de {length:g} segundos.')
-    return video, cuts, actual_length, subtitle_file
+    listing = folder / 'image.txt'
+    listing.write_text(''.join(f"file '{part.name}'\n" for part in parts), encoding='utf-8')
+    return listing
 
 
 def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrite=True, editor_model=None,

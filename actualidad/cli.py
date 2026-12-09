@@ -64,6 +64,19 @@ def main():
     q.add_argument('--ai-generated', action='store_true', help='Activa la etiqueta de contenido generado con IA')
     q.add_argument('--confirm-publish', action='store_true', required=True,
                    help='Confirma que revisaste el video, tienes derechos y quieres publicarlo')
+    q=sub.add_parser('transformations', help='Genera y revisa cortos para @trafalgar_troglodyte')
+    workflows = q.add_subparsers(dest='action', required=True)
+    q = workflows.add_parser('generate', help='Genera borradores locales, sin contactar a Buffer')
+    q.add_argument('--dry-run', action='store_true', help='Genera borradores sin publicar (también es el comportamiento por defecto)')
+    q = workflows.add_parser('approve', help='Registra la revisión humana de un borrador')
+    q.add_argument('video_id', help='ID de YouTube del borrador (nombre de su carpeta)')
+    q.add_argument('--confirm-review', action='store_true', required=True,
+                   help='Confirma que revisaste la imagen, el audio, los derechos, la descripción y la etiqueta de IA')
+    q.add_argument('--ai-generated', action='store_true', help='El corto requiere la etiqueta de IA de TikTok')
+    q = workflows.add_parser('publish', help='Encola un borrador aprobado en el canal de transformaciones')
+    q.add_argument('video_id', help='ID de YouTube del borrador (nombre de su carpeta)')
+    q.add_argument('--confirm-publish', action='store_true', required=True,
+                   help='Confirma que quieres encolarlo en Buffer')
     q=sub.add_parser('plan'); q.add_argument('--topic',required=True); q.add_argument('--sources',required=True); q.add_argument('--clips'); q.add_argument('--out',required=True)
     q=sub.add_parser('render'); q.add_argument('draft'); q.add_argument('--out',required=True); q.add_argument('--offline',action='store_true'); q.add_argument('--small',action='store_true')
     q=sub.add_parser('approve'); q.add_argument('folder'); q.add_argument('--confirm-facts-rights-originality-label-quality',action='store_true')
@@ -141,11 +154,28 @@ def main():
                 publish_tiktok(video, caption)
         elif a.cmd=='publish-tiktok':
             publish_tiktok(a.video, a.caption, a.ai_generated, editorial_caption=a.editorial_caption)
+        elif a.cmd=='transformations':
+            from . import transformations
+
+            if a.action == 'generate':
+                drafts = transformations.generate()
+                if a.dry_run:
+                    print('Dry-run: no se enviaron publicaciones.')
+                for draft in drafts:
+                    print(draft)
+                print(f'{len(drafts)} borradores nuevos.')
+            elif a.action == 'approve':
+                print(f'Borrador aprobado: {transformations.approve(a.video_id, a.ai_generated)}')
+            elif a.action == 'publish':
+                post, receipt = transformations.publish(a.video_id)
+                print(f"Encolado en Buffer: {post['id']} ({post['dueAt'] or 'hora pendiente'}). Comprobante: {receipt}")
         elif a.cmd=='plan': core.write_json(a.out,core.plan(a.topic,core.read_json(a.sources),core.read_json(a.clips) if a.clips else []))
         elif a.cmd=='render': print(core.render(core.read_json(a.draft),a.out,a.offline,a.small))
         elif a.cmd=='approve':
             if not a.confirm_facts_rights_originality_label_quality: raise ValueError('Review the video and sources, then explicitly confirm all checks')
             folder=Path(a.folder); review=core.read_json(folder/'review.json'); video=folder/'video.mp4'
+            if review.get('workflow') == 'satisfying-transformations':
+                raise ValueError('Usa transformations approve para aprobar este borrador.')
             if review['demo']: raise ValueError('Offline demo cannot be approved for publication')
             if hashlib.sha256(video.read_bytes()).hexdigest()!=review['video_sha256']: raise ValueError('Video modified since rendering')
             if not core.MIN_SECONDS<=core.duration(video)<=core.MAX_SECONDS: raise ValueError('Invalid duration')

@@ -43,12 +43,16 @@ def buffer_graphql(headers, query, variables):
     return payload['data']
 
 
-def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
+def queue_video(video, caption, ai_generated=False, *, expected_sha256=None,
+                channel_env='BUFFER_TIKTOK_CHANNEL_ID', receipt=None, use_ai_label_override=True):
     key = os.getenv('BUFFER_API_KEY', '').strip()
-    channel_id = os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip()
-    label_enabled = os.getenv('BUFFER_TIKTOK_AI_LABEL', 'true').strip().lower() == 'true'
+    channel_id = os.getenv(channel_env, '').strip()
+    label_enabled = (not use_ai_label_override
+                     or os.getenv('BUFFER_TIKTOK_AI_LABEL', 'true').strip().lower() == 'true')
     if not key or not channel_id:
-        raise ValueError('Configura BUFFER_API_KEY y BUFFER_TIKTOK_CHANNEL_ID en .env.')
+        raise ValueError(f'Configura BUFFER_API_KEY y {channel_env} en .env.')
+    if channel_env != 'BUFFER_TIKTOK_CHANNEL_ID' and channel_id == os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip():
+        raise ValueError(f'{channel_env} debe identificar un canal distinto al de noticias.')
     if video.suffix.lower() != '.mp4' or not video.is_file():
         raise ValueError('Selecciona un archivo MP4 local.')
 
@@ -69,17 +73,19 @@ def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
         review_file = video.with_name('review.json')
         if video.name == 'video.mp4' and review_file.is_file():
             review = core.read_json(review_file)
+            if review.get('workflow') == 'satisfying-transformations' and receipt is None:
+                raise ValueError('Usa transformations publish para encolar este borrador en su canal.')
             if review.get('demo') or not review.get('approved') or review.get('video_sha256') != video_hash:
                 raise ValueError('El render editorial debe estar aprobado y coincidir con su revisión.')
             ai_generated = ai_generated or review.get('ai_generated', False)
 
-        receipt = video.with_suffix(f'.{video_hash[:16]}.tiktok.json')
+        receipt = receipt or video.with_suffix(f'.{video_hash[:16]}.tiktok.json')
         if receipt.exists():
             raise ValueError(f'El MP4 ya tiene un intento de publicación. Consulta {receipt} y la cola de Buffer.')
 
         channel = buffer_graphql(headers, CHANNEL_QUERY, {'id': channel_id})['channel']
         if not channel or channel['service'] != 'tiktok':
-            raise ValueError('BUFFER_TIKTOK_CHANNEL_ID no corresponde a un canal de TikTok.')
+            raise ValueError(f'{channel_env} no corresponde a un canal de TikTok.')
         if channel['isDisconnected'] or channel['isLocked'] or channel['isQueuePaused']:
             raise ValueError(f"El canal de TikTok {channel['name']} está desconectado, bloqueado o en pausa.")
 

@@ -18,7 +18,45 @@ El MP4 se guarda en `work/corto-<id>.mp4`, con zócalo y subtítulos integrados.
 
 La instalación local usa FFmpeg con `libass`, fuentes DejaVu y, para YouTube, [Deno 2.3+ o Node.js 22+](https://github.com/yt-dlp/yt-dlp/wiki/EJS) en el `PATH`. La primera transcripción descarga el modelo `small` de Whisper; no se necesita una clave de API.
 
-### Montaje editorial con OpenCode
+## Transformaciones satisfactorias: @trafalgar_troglodyte
+
+Este canal busca en YouTube por palabras clave de limpieza, organización y restauración en vez de usar RSS o tendencias de X. Requiere `YOUTUBE_API_KEY`, la instalación `.[clip]` y [OpenCode V2](https://opencode.ai/docs/) con un proveedor conectado y `TRANSFORMATIONS_EDITOR_MODEL` configurado (`proveedor/modelo` con visión). No usa transcripción ni voz sintética.
+
+```bash
+# Genera hasta completar el cupo de hoy, sin contactar a Buffer.
+actualidad transformations generate --dry-run
+```
+
+Consulta hasta 10 resultados por palabra clave, de los últimos 30 días. Descarta directos y fuentes de menos de 61 segundos o más de 10 minutos. Ordena los candidatos por vistas por hora, tasa de me gusta y comentarios, vistas relativas al tamaño del canal y antigüedad. Aplica pesos de 45%, 20%, 20% y 15% respectivamente, con escala logarítmica para las primeras tres métricas y lineal para la antigüedad; si el recuento de suscriptores está oculto, omite ese aporte. El ranking queda en `candidates/AAAA-MM-DD.json`. En ese orden, el editor y el revisor visual comprueban que se vea el mismo objeto o superficie antes, durante y después.
+
+Cada borrador queda en `work/satisfying-transformations/drafts/ID_DE_YOUTUBE/` con `video.mp4`, `caption.txt` y `review.json`. El MP4 es 1080×1920, de 61–90 segundos, con un gancho visual y una frase breve en los primeros dos segundos. El resultado completo se muestra al final. Las descripciones y los 3–5 hashtags se generan en inglés.
+
+| Variable | Efecto |
+|---|---|
+| `TRANSFORMATIONS_KEYWORDS` | Búsquedas separadas por coma. Los valores iniciales están en `.env.example`. |
+| `TRANSFORMATIONS_LANGUAGE` | Código de idioma para priorizar resultados y redactar el gancho, `en` por defecto. La descripción de TikTok sigue en inglés. |
+| `TRANSFORMATIONS_MAX_SECONDS` | Duración máxima del corte, de 61 a 90 segundos; por defecto, 90. |
+| `TRANSFORMATIONS_PER_DAY` | Cantidad de borradores por día UTC; por defecto, 2. Reintentar el mismo día solo completa el cupo pendiente. |
+| `TRANSFORMATIONS_STORAGE_DIR` | Carpeta persistente para ranking, borradores e historial; por defecto, `work/satisfying-transformations`. |
+| `TRANSFORMATIONS_AUDIO` | `muted` por defecto. Usa `original` solo si el audio de las fuentes se puede reutilizar. |
+| `BUFFER_TRANSFORMATIONS_TIKTOK_CHANNEL_ID` | ID de [la conexión de Buffer para este canal](https://publish.buffer.com/channels/6b1960ac5ead0a865d6dc38e/schedule): `6b1960ac5ead0a865d6dc38e`. |
+
+La búsqueda y los metadatos de cada candidato deben marcarlo como Creative Commons. Esa marca no verifica los derechos sobre material de terceros: antes de aprobar, comprueba los permisos, la atribución que exija la licencia, la originalidad y, si se usó, el audio. Descarta el borrador si no puedes cumplir las condiciones de reutilización. La descripción no añade líneas automáticas de crédito.
+
+### Aprobación y frecuencia de publicación
+
+```bash
+actualidad transformations approve ID_DE_YOUTUBE --confirm-review
+actualidad transformations publish ID_DE_YOUTUBE --confirm-publish
+```
+
+Primero mira el MP4 y lee su descripción. `approve` registra tu revisión humana y comprueba que sea el MP4 validado. Si el material contiene imagen, audio o escenas realistas generados o modificados sustancialmente con IA, añade `--ai-generated` al aprobar para informar a TikTok. La selección de cortes y el rótulo por sí solos no activan la etiqueta. Este canal usa la decisión de su revisión y no el interruptor de IA del canal de noticias.
+
+Solo `publish` usa `BUFFER_API_KEY` y el ID del canal de transformaciones. Tras la confirmación, Buffer lo programa en la siguiente franja disponible. Configura la frecuencia de publicación en el [horario de Buffer](https://publish.buffer.com/channels/6b1960ac5ead0a865d6dc38e/schedule), por ejemplo con dos franjas al día. El cupo de generación es independiente de esas franjas. Conserva los borradores y `publishing-history/` de ese mismo almacenamiento: se descartan IDs y archivos idénticos ya procesados y cada envío a la cola queda registrado en un comprobante. La deduplicación por archivo no identifica reediciones de un mismo video. Si un comprobante queda en `submitting`, consulta Buffer antes de reintentar.
+
+`generate` también funciona sin `--dry-run` y siempre se limita a borradores. Para preparar dos al día, invoca ese comando a diario desde el planificador de tu equipo, con la misma carpeta persistente; no hay una tarea de generación o publicación activada en el repositorio. Pruebas: `pip install -e '.[test]'` y `pytest -q`.
+
+## Montaje editorial con OpenCode
 
 Con [OpenCode V2](https://opencode.ai/docs/) instalado, un proveedor conectado y un modelo que acepte imágenes:
 
@@ -96,7 +134,7 @@ El comando sube el MP4 (más de 60 segundos y hasta 100 MiB) y lo coloca en la s
 
 Para un montaje de OpenCode, `publish-tiktok --editorial-caption` usa la descripción en inglés y los hashtags del manifiesto. El comando requiere la aprobación explícita y comprueba que el MP4 coincida con el que aprobó el revisor.
 
-`BUFFER_TIKTOK_AI_LABEL=false` en `.env` desactiva la etiqueta de contenido generado con IA de todas las publicaciones nuevas, incluso si se usa `--ai-generated` o si `review.json` marca el video como generado con IA. Con el ajuste en `true` o sin definir, se conserva el comportamiento de `--ai-generated` y `review.json`.
+En el flujo de noticias, `BUFFER_TIKTOK_AI_LABEL=false` en `.env` desactiva la etiqueta de contenido generado con IA, incluso si se usa `--ai-generated` o si `review.json` marca el video como generado con IA. Con el ajuste en `true` o sin definir, se conserva el comportamiento de `--ai-generated` y `review.json`.
 
 Para recortar y encolar en una sola ejecución, autoriza la publicación del corto generado a partir de un video propio o autorizado:
 
@@ -141,7 +179,7 @@ El script crea un sandbox nuevo por ejecución (cómputo facturado por Docker): 
 - TikTok Creator Rewards: contenido original de más de un minuto, 10.000 seguidores, 100.000 vistas en 30 días y país elegible. No garantiza aceptación de contenido generado con IA, gráficos estáticos o clips licenciados. Los recortes y modificaciones menores de contenido ajeno pueden ser rechazados.
 - La API de YouTube se utiliza únicamente para descubrir metadatos y enlaces; no descarga contenido audiovisual. Ver términos y permisos del titular.
 - La voz sintética debe identificarse; nunca simular declaraciones de personas reales.
-- El render actual usa tarjetas gráficas simples y clips opcionales; aún no incluye seguimiento automático de caras, B-roll generado, ranking de tendencias por volumen, recuperación de artículos completos, deduplicación entre días, almacenamiento cloud ni interfaz web.
+- El render de noticias usa tarjetas gráficas simples y clips opcionales; aún no incluye seguimiento automático de caras, B-roll generado, ranking de tendencias por volumen, recuperación de artículos completos, deduplicación entre días, almacenamiento cloud ni interfaz web.
 - No se probaron APIs reales, RSS externos, Whisper o Docker en esta entrega; las pruebas locales cubren validación y render de demo. Revisar versiones/modelos y disponibilidad de feeds antes de producción.
 
 Referencias oficiales:

@@ -65,7 +65,7 @@ ni frases sobre permisos. Responde solo
 {"approved":false,"issues":["00:14: motivo concreto"]}. No corrijas ni renderices."""
 
 
-def shot_catalog(source, folder, total):
+def shot_catalog(source, folder, total, *, max_shot_seconds=None):
     subprocess.run(
         [
             'ffmpeg', '-hide_banner', '-loglevel', 'error', '-i', source,
@@ -89,10 +89,16 @@ def shot_catalog(source, folder, total):
     boundaries = [0, *cuts, total]
     shots = []
     for left, right in zip(boundaries, boundaries[1:]):
-        start = math.ceil(left * TICKS_PER_SECOND) / TICKS_PER_SECOND
-        end = math.floor(min(right, total) * TICKS_PER_SECOND) / TICKS_PER_SECOND
-        if end - start >= 1:
-            shots.append({'shot': len(shots) + 1, 'start': start, 'end': end})
+        start = math.ceil(left * TICKS_PER_SECOND)
+        end = math.floor(min(right, total) * TICKS_PER_SECOND)
+        if end - start < TICKS_PER_SECOND:
+            continue
+        # Sample long continuous processes throughout, without losing frames between samples.
+        parts = math.ceil((end - start) / (max_shot_seconds * TICKS_PER_SECOND)) if max_shot_seconds else 1
+        points = [start + (end - start) * index // parts for index in range(parts + 1)]
+        for shot_start, shot_end in zip(points, points[1:]):
+            shots.append({'shot': len(shots) + 1, 'start': shot_start / TICKS_PER_SECOND,
+                          'end': shot_end / TICKS_PER_SECOND})
     if len(shots) > MAX_SHOTS:
         shots = [shots[round(index * (len(shots) - 1) / (MAX_SHOTS - 1))] for index in range(MAX_SHOTS)]
     return shots, stills
@@ -159,7 +165,7 @@ def create_plan(source, total, audio_total, passages, title, seconds, model, fol
     return plan, audio, video
 
 
-def review_render(video, captions, plan, title, model, folder):
+def review_render(video, captions, plan, title, model, folder, *, prompt=REVIEW_PROMPT, sample_edges=False):
     review = folder / 'revision'
     review.mkdir()
     core.run(
@@ -194,8 +200,13 @@ def review_render(video, captions, plan, title, model, folder):
         'subtitles': subtitles,
         'speech_pauses': plan.get('speech_pauses', []),
     })
+    if sample_edges:
+        shots = [
+            *shots, {'shot': 'gancho', 'start': 0, 'end': 2},
+            {'shot': 'último segundo', 'start': elapsed / TICKS_PER_SECOND - 1, 'end': elapsed / TICKS_PER_SECOND},
+        ]
     sheets = contact_sheets(shots, stills, review, rendered=True)
-    verdict = ask_editor(model, REVIEW_PROMPT, [timeline, *sheets], review)
+    verdict = ask_editor(model, prompt, [timeline, *sheets], review)
     if not isinstance(verdict, dict) or type(verdict.get('approved')) is not bool:
         raise ValueError('El revisor no devolvió un veredicto editorial válido.')
     issues = verdict.get('issues')
@@ -258,40 +269,41 @@ def ask_editor(model, prompt, files, folder):
         raise ValueError('OpenCode no devolvió el JSON editorial solicitado.') from exc
 
 
+def validate_track(name, track, *, shots=(), audio_total=0):
+    if not isinstance(track, list) or not track or len(track) > MAX_SHOTS:
+        raise ValueError(f'La pista {name} debe tener de 1 a {MAX_SHOTS} intervalos.')
+    by_id = {shot['shot']: shot for shot in shots}
+    cuts = []
+    for item in track:
+        if not isinstance(item, dict):
+            raise ValueError(f'Intervalo inválido en la pista {name}.')
+        start, end = item.get('start'), item.get('end')
+        if name == 'video':
+            shot_id = item.get('shot')
+            shot = by_id.get(shot_id) if type(shot_id) is int else None
+            if shot is None:
+                raise ValueError('El plan de imagen referencia una toma que no existe.')
+            lower, upper = shot['start'], shot['end']
+            framing, center = item.get('framing', 'fill'), item.get('center', 0.5)
+            if framing not in ('fill', 'fit') or type(center) not in (int, float) or not 0 <= center <= 1:
+                raise ValueError('El plan contiene un encuadre de imagen inválido.')
+        else:
+            lower, upper = 0, audio_total
+        if (type(start) not in (int, float) or type(end) not in (int, float)
+                or not lower <= start < end <= upper
+                or round(start, 1) != start or round(end, 1) != end):
+            raise ValueError(f'Intervalo fuera de rango o sin precisión de un decimal en la pista {name}.')
+        cuts.append((round(start * TICKS_PER_SECOND), round(end * TICKS_PER_SECOND)))
+    return cuts
+
+
 def validate_plan(plan, shots, audio_total, seconds):
     if not isinstance(plan, dict):
         raise ValueError('El plan de montaje debe ser un objeto JSON.')
     if 'review' in plan:
         raise ValueError(f'El candidato requiere revisión editorial: {str(plan["review"])[:400]}')
-    by_id = {shot['shot']: shot for shot in shots}
-    tracks = []
-    for name in ('audio', 'video'):
-        track = plan.get(name)
-        if not isinstance(track, list) or not track or len(track) > MAX_SHOTS:
-            raise ValueError(f'La pista {name} debe tener de 1 a {MAX_SHOTS} intervalos.')
-        cuts = []
-        for item in track:
-            if not isinstance(item, dict):
-                raise ValueError(f'Intervalo inválido en la pista {name}.')
-            start, end = item.get('start'), item.get('end')
-            if name == 'video':
-                shot_id = item.get('shot')
-                shot = by_id.get(shot_id) if type(shot_id) is int else None
-                if shot is None:
-                    raise ValueError('El plan de imagen referencia una toma que no existe.')
-                lower, upper = shot['start'], shot['end']
-                framing, center = item.get('framing', 'fill'), item.get('center', 0.5)
-                if framing not in ('fill', 'fit') or type(center) not in (int, float) or not 0 <= center <= 1:
-                    raise ValueError('El plan contiene un encuadre de imagen inválido.')
-            else:
-                lower, upper = 0, audio_total
-            if (type(start) not in (int, float) or type(end) not in (int, float)
-                    or not lower <= start < end <= upper
-                    or round(start, 1) != start or round(end, 1) != end):
-                raise ValueError(f'Intervalo fuera de rango o sin precisión de un decimal en la pista {name}.')
-            cuts.append((round(start * TICKS_PER_SECOND), round(end * TICKS_PER_SECOND)))
-        tracks.append(cuts)
-    audio, video = tracks
+    audio = validate_track('audio', plan.get('audio'), audio_total=audio_total)
+    video = validate_track('video', plan.get('video'), shots=shots)
     audio_ticks = sum(end - start for start, end in audio)
     video_ticks = sum(end - start for start, end in video)
     if audio_ticks != video_ticks:
