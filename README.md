@@ -1,6 +1,6 @@
 # Actualidad AI
 
-Convierte un video de YouTube o X en un corto vertical de más de 60 segundos y hasta 90. Basta con pasar el enlace.
+Convierte un video de YouTube o X en un corto vertical de hasta 30 segundos por defecto. Basta con pasar el enlace.
 
 ## Inicio rápido (Linux)
 
@@ -12,9 +12,9 @@ pip install -e '.[clip]'
 actualidad 'URL_DEL_VIDEO'
 ```
 
-El MP4 se guarda en `work/corto-<id>.mp4`, con zócalo y subtítulos integrados. Por defecto Whisper transcribe localmente el video antes de cortar. El programa busca señales de un gancho en las palabras de los primeros tres segundos de cada apertura candidata y prioriza terminar en una frase relevante de consecuencia o resultado. Une tres tramos separados cuando encuentra una combinación que cabe entre más de 60 y hasta 90 segundos, y ajusta los subtítulos a cada corte. Si no encuentra una combinación, toma un tramo corrido: cerca del momento más repetido si YouTube lo indica, o desde el principio. Si el tramo disponible dura 60 segundos o menos, el comando lo rechaza.
+El MP4 se guarda en `work/corto-<id>.mp4`, con zócalo y subtítulos integrados. Por defecto Whisper transcribe localmente el video antes de cortar. El programa busca señales de un gancho en las palabras de los primeros tres segundos de cada apertura candidata y prioriza terminar en una frase relevante de consecuencia o resultado. Une tres tramos separados cuando encuentra una combinación que cabe en la duración elegida, y ajusta los subtítulos a cada corte. Si no encuentra una combinación, toma un tramo corrido: cerca del momento más repetido si YouTube lo indica, o desde el principio.
 
-`--start` fuerza un recorte corrido. También puedes ajustar `--duration`, `--title` y `--out`. Se conserva el encuadre del original dentro de un MP4 vertical de 1080×1920. Usa videos propios o con permiso de reutilización.
+`--start` fuerza un recorte corrido. `--duration` permite fijar un máximo de hasta 90 segundos; si queda menos material, el recorte puede ser más breve. También puedes ajustar `--title` y `--out`. Se conserva el encuadre del original dentro de un MP4 vertical de 1080×1920. Usa videos propios o con permiso de reutilización.
 
 La instalación local usa FFmpeg con `libass`, fuentes DejaVu y, para YouTube, [Deno 2.3+ o Node.js 22+](https://github.com/yt-dlp/yt-dlp/wiki/EJS) en el `PATH`. La primera transcripción descarga el modelo `small` de Whisper; no se necesita una clave de API.
 
@@ -24,16 +24,27 @@ Con [OpenCode V2](https://opencode.ai/docs/) instalado, un proveedor conectado y
 
 ```bash
 actualidad clip 'URL_DEL_VIDEO' --editor-model 'PROVEEDOR/MODELO' --out work/editorial.mp4
-actualidad buscar-corto 'tema' --channel 'ID_DEL_CANAL_AUTORIZADO' --editor-model 'PROVEEDOR/MODELO'
+actualidad buscar-corto 'tema' --editor-model 'PROVEEDOR/MODELO'
 ```
 
 Whisper transcribe la voz y FFmpeg arma hojas de fotogramas de las tomas originales. OpenCode propone cortes de audio e imagen por separado y el encuadre de cada toma. El render valida los tiempos, deja alrededor de medio segundo entre bloques de voz cuando no hay ya una pausa suficiente, y sincroniza los subtítulos con la voz.
 
 Una segunda sesión de OpenCode, con el mismo modelo, revisa fotogramas del **MP4 renderizado** junto con sus subtítulos y la línea de tiempo. Comprueba que el gancho diga en los primeros tres segundos qué va a descubrir el espectador y que la respuesta se complete en el último segundo. También revisa correspondencia entre imágenes y relato, encuadre, publicidad y legibilidad. Si lo rechaza, el editor recibe las observaciones y puede corregirlo una vez. El MP4 y `*.montaje.json` solo se guardan tras la aprobación explícita del render correspondiente; si la revisión falla o el segundo corte tampoco pasa, el comando informa el motivo. El manifiesto registra la aprobación del modelo.
 
-Si otro servicio realizó la descarga, `clip --source-dir CARPETA` lee el original sin volver a descargarlo. `CARPETA/metadata.json` debe incluir `url` (la misma que se pasa a `clip`), `filepath` (nombre del archivo en la carpeta) y `title`. Para limitar la búsqueda a fuentes con licencia Creative Commons indicada por YouTube, usa `buscar-corto --creative-commons-only`.
+Si otro servicio realizó la descarga, `clip --source-dir CARPETA` lee el original sin volver a descargarlo. `CARPETA/metadata.json` debe incluir `url` (la misma que se pasa a `clip`), `filepath` (nombre del archivo en la carpeta) y `title`.
 
 Para ejecutarlo en Docker, construye la imagen con `docker build --target editorial -t actualidad-ai:editorial .`. Pasa al contenedor la credencial del proveedor como variable de entorno y monta `work/` para recuperar el MP4 y su plan. En un Docker Schedule usa ese mismo comando dentro del sandbox y exporta ambos archivos a un destino persistente antes de que termine el job.
+
+### Detectar noticias con RSS
+
+Usa `--feeds` con una lista JSON de URLs RSS o Atom públicas:
+
+```bash
+actualidad buscar-corto 'Ucrania' --feeds examples/feeds-ucrania.json \
+  --editor-model 'PROVEEDOR/MODELO'
+```
+
+En cada ejecución, el editor busca un hecho concreto de las últimas 24 horas cubierto por dos medios RSS. Guarda el hecho, las fuentes y la consulta en `investigacion.json` y busca el video base en YouTube sin filtrar por canal ni licencia. Si no hay suficiente cobertura RSS, la ejecución termina sin elegir un tema.
 
 ## Tendencias en X
 
@@ -92,7 +103,7 @@ Conecta tu cuenta de TikTok a Buffer y configura al menos un horario de publicac
 actualidad publish-tiktok work/clip.mp4 --caption 'Texto de la publicación' --confirm-publish
 ```
 
-El comando sube el MP4 (más de 60 segundos y hasta 100 MiB) y lo coloca en la siguiente franja de la cola de Buffer, que lo publica automáticamente en TikTok. Usa `--confirm-publish` solo con videos revisados y con derechos de publicación. Los renders del flujo editorial requieren `approve`.
+El comando sube el MP4 (hasta 100 MiB, incluidos videos de menos de un minuto) y lo coloca en la siguiente franja de la cola de Buffer, que lo publica automáticamente en TikTok. Usa `--confirm-publish` solo con videos revisados y con derechos de publicación. Los renders del flujo editorial requieren `approve`.
 
 Para un montaje de OpenCode, `publish-tiktok --editorial-caption` usa la descripción en inglés y los hashtags del manifiesto. El comando requiere la aprobación explícita y comprueba que el MP4 coincida con el que aprobó el revisor.
 
@@ -128,11 +139,11 @@ Con [acceso cloud activo](https://docs.docker.com/ai/sandboxes/cloud/#prerequisi
 ```bash
 sbx login
 sbx --cloud diagnose
-bash scripts/cloud-corto.sh 'ukraine war'                         # solo búsqueda
-bash scripts/cloud-corto.sh 'ukraine war' 'ID_DEL_CANAL_AUTORIZADO' # búsqueda y borrador MP4
+bash scripts/cloud-corto.sh 'ukraine war'           # solo búsqueda
+bash scripts/cloud-corto.sh 'ukraine war' --preview # búsqueda y borrador MP4
 ```
 
-Con un canal, el script usa `buscar-corto`: toma el resultado más relevante de las últimas 72 horas en ese canal que dure más de 60 segundos y no esté en directo. El ID del canal empieza con `UC`. OpenCode monta el corto y revisa el resultado con DeepSeek V4P1 Flash en Fireworks. Para este modo, configura un secreto de Docker Cloud que exponga `FIREWORKS_API_KEY` al sandbox. El MP4 solo se exporta si Fireworks lo aprueba. Para publicar un MP4 revisado se puede usar `publish-tiktok`.
+Con `--preview`, el script usa `buscar-corto`: considera videos relevantes de las últimas 72 horas que no estén en directo, sin filtrar por canal ni licencia. OpenCode monta un corto de hasta 30 segundos y revisa el resultado con DeepSeek V4P1 Flash en Fireworks. Para este modo, configura un secreto de Docker Cloud que exponga `FIREWORKS_API_KEY` al sandbox. El MP4 solo se exporta si Fireworks lo aprueba. Para publicar un MP4 revisado se puede usar `publish-tiktok`.
 
 El script crea un sandbox nuevo por ejecución (cómputo facturado por Docker): 2 vCPU y 4 GiB para búsqueda, o 4 vCPU y 8 GiB para transcripción y render. Sube solo los archivos de la aplicación y pasa la clave de YouTube al ejecutar el contenedor. Copia los resultados a `work/actualidad-…/` y elimina el sandbox. Si la transferencia falla, se puede recuperar la carpeta `output` antes de que expire a las dos horas. El script se puede invocar desde un planificador externo; cada sandbox arranca sin historial de ejecuciones anteriores.
 

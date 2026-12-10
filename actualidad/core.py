@@ -10,7 +10,6 @@ from dotenv import load_dotenv
 load_dotenv()
 
 MIN_SECONDS, MAX_SECONDS = 65, 90
-TIKTOK_MIN_SECONDS = 60
 
 def read_json(path):
     return json.loads(Path(path).read_text(encoding='utf-8'))
@@ -37,8 +36,8 @@ def require_tiktok_duration(path):
         seconds = duration(path, video_only=True)
     except (subprocess.CalledProcessError, ValueError) as exc:
         raise ValueError(f'No se pudo comprobar la duración del video: {path}') from exc
-    if not seconds > TIKTOK_MIN_SECONDS:
-        raise ValueError('El video debe durar más de un minuto.')
+    if not 0 < seconds < float('inf'):
+        raise ValueError('El video debe tener una duración válida mayor a cero.')
     return seconds
 
 def transcribe(path, model):
@@ -96,7 +95,7 @@ def youtube_request(resource, params):
     return response.json().get('items', [])
 
 
-def youtube(query, max_results=10, hours=72, *, channel_id=None):
+def youtube(query, max_results=10, hours=72):
     from datetime import timedelta
 
     params = {
@@ -104,29 +103,22 @@ def youtube(query, max_results=10, hours=72, *, channel_id=None):
         'maxResults': min(50, max_results),
         'publishedAfter': (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat().replace('+00:00', 'Z'),
     }
-    if channel_id is not None:
-        params['channelId'] = channel_id
     items = youtube_request('search', params)
     return [{'id':x['id']['videoId'],'url':'https://www.youtube.com/watch?v='+x['id']['videoId'],'title':x['snippet']['title'],'channel':x['snippet']['channelTitle'],'published':x['snippet']['publishedAt'],'description':x['snippet']['description'],'status':'research_only'} for x in items]
 
 
-def youtube_clip_candidates(query, channel_id, *, creative_commons_only=False):
-    if not re.fullmatch(r'UC[A-Za-z0-9_-]{22}', channel_id):
-        raise ValueError('--channel debe ser el ID de un canal de YouTube (empieza con UC).')
-    candidates = youtube(query, channel_id=channel_id)
+def youtube_clip_candidates(query):
+    candidates = youtube(query)
     if not candidates:
         return []
     details = youtube_request('videos', {
-        'part': 'contentDetails,snippet,status',
+        'part': 'contentDetails,snippet',
         'id': ','.join(video['id'] for video in candidates),
-        'fields': 'items(id,contentDetails/duration,snippet(channelId,liveBroadcastContent),status/license)',
+        'fields': 'items(id,contentDetails/duration,snippet/liveBroadcastContent)',
     })
     durations = {}
     for video in details:
-        snippet = video['snippet']
-        if snippet['channelId'] != channel_id or snippet['liveBroadcastContent'] != 'none':
-            continue
-        if creative_commons_only and video.get('status', {}).get('license') != 'creativeCommon':
+        if video['snippet']['liveBroadcastContent'] != 'none':
             continue
         duration = re.fullmatch(
             r'P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?',
@@ -137,7 +129,7 @@ def youtube_clip_candidates(query, channel_id, *, creative_commons_only=False):
             durations[video['id']] = ((days * 24 + hours) * 60 + minutes) * 60 + seconds
     return [
         {**video, 'duration_seconds': durations[video['id']]}
-        for video in candidates if durations.get(video['id'], 0) > TIKTOK_MIN_SECONDS
+        for video in candidates if durations.get(video['id'], 0) > 0
     ]
 
 def x_trends(woeid, limit):

@@ -19,6 +19,7 @@ from PIL import Image, ImageDraw
 from . import core, editorial
 
 
+DEFAULT_CLIP_SECONDS = 30
 MAX_CLIP_SECONDS = 90
 VERTICAL_FRAME = (
     'scale=1080:1920:force_original_aspect_ratio=decrease:force_divisible_by=2,'
@@ -155,9 +156,11 @@ def select_montage(transcript, title, total, seconds):
 
     # Score the words actually heard in the opening and end on a relevant complete sentence.
     hooks = sorted(
-        passage_windows(sentences, 5, min(16, seconds * 0.22)),
+        passage_windows(sentences, min(5, seconds * 0.15), min(16, seconds * 0.22)),
         key=hook_score, reverse=True,
     )
+    context_minimum = min(14, seconds * 0.25)
+    ending_minimum = min(12, seconds * 0.2)
     for hook in hooks[:8]:
         cuts = []
         best_score = ()
@@ -165,8 +168,8 @@ def select_montage(transcript, title, total, seconds):
         before_hook = [sentence for sentence in sentences if sentence.end + 0.5 <= hook.start]
         after_hook = [sentence for sentence in sentences if hook.end + 0.5 <= sentence.start]
         contexts = [
-            *passage_windows(before_hook, 14, seconds * 0.42),
-            *passage_windows(after_hook, 14, seconds * 0.42),
+            *passage_windows(before_hook, context_minimum, seconds * 0.42),
+            *passage_windows(after_hook, context_minimum, seconds * 0.42),
         ]
         ranked_contexts = sorted(
             contexts,
@@ -179,7 +182,7 @@ def select_montage(transcript, title, total, seconds):
             shared_topic = topic | hook_terms | terms(context.text)
             endings = passage_windows(
                 [sentence for sentence in sentences if sentence.start >= context.end + 0.5],
-                max(12, core.TIKTOK_MIN_SECONDS - used + 0.1), seconds - used,
+                max(ending_minimum, seconds * 0.8 - used), seconds - used,
                 all_lengths=True,
             )
 
@@ -209,10 +212,8 @@ def select_montage(transcript, title, total, seconds):
     return []
 
 
-def render_editorial(source, folder, banner, title, seconds, model):
+def render_editorial(source, folder, banner, title, seconds, model, *, research=None):
     total = core.duration(source)
-    if total <= core.TIKTOK_MIN_SECONDS:
-        raise ValueError('El original debe tener más de 60 segundos de video.')
     ffmpeg = ['ffmpeg', '-hide_banner', '-loglevel', 'error']
     original_audio = folder / 'original.wav'
     core.run(
@@ -226,17 +227,20 @@ def render_editorial(source, folder, banner, title, seconds, model):
 
     with wave.open(str(original_audio), 'rb') as original:
         audio_total = original.getnframes() / original.getframerate()
+    seconds = min(seconds, total, audio_total)
     revision = None
     for _ in range(2):
         plan, audio_cuts, video_cuts = editorial.create_plan(
-            source, total, audio_total, passages, title, seconds, model, folder, revision=revision,
+            source, total, audio_total, passages, title, seconds, model, folder, revision=revision, research=research,
         )
         with TemporaryDirectory(dir=folder, prefix='intento-') as attempt:
             draft = Path(attempt)
             video, cuts, duration, subtitles = render_editorial_plan(
                 source, original_audio, transcript, plan, audio_cuts, video_cuts, banner, seconds, draft,
             )
-            verdict = editorial.review_render(video, subtitles, plan, title, model, draft)
+            verdict = editorial.review_render(
+                video, subtitles, plan, title, model, draft, topic=research['topic'] if research else None,
+            )
             if verdict['approved']:
                 plan['editorial_review'] = verdict
                 return video.replace(folder / 'clip.mp4'), cuts, duration, plan
@@ -355,8 +359,8 @@ def render_editorial_plan(source, original_audio, transcript, plan, audio_cuts, 
     return video, cuts, actual_length, subtitle_file
 
 
-def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrite=True, editor_model=None,
-              source_dir=None):
+def make_clip(url, start, title, out=None, seconds=DEFAULT_CLIP_SECONDS, *, overwrite=True, editor_model=None,
+              source_dir=None, research=None):
     link = urlsplit(url)
     host = link.hostname or ''
     domains = ('youtube.com', 'youtu.be', 'x.com', 'twitter.com')
@@ -371,8 +375,8 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
             raise ValueError('--editor-model no se puede combinar con --start.')
         if not shutil.which('opencode'):
             raise ValueError('Instala OpenCode V2 para usar --editor-model.')
-    if not core.TIKTOK_MIN_SECONDS < seconds <= MAX_CLIP_SECONDS:
-        raise ValueError('--duration debe ser mayor a 60 y como máximo 90 segundos.')
+    if not 0 < seconds <= MAX_CLIP_SECONDS:
+        raise ValueError(f'--duration debe ser mayor a 0 y como máximo {MAX_CLIP_SECONDS} segundos.')
     if out is None:
         out = Path('work') / f'corto-{core.source_id(url)}.mp4'
     out = Path(out).absolute()
@@ -427,11 +431,15 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
 
         if editor_model is not None:
             try:
-                video, cuts, length, plan = render_editorial(source, folder, banner, title, seconds, editor_model)
+                video, cuts, length, plan = render_editorial(
+                    source, folder, banner, title, seconds, editor_model, research=research,
+                )
             except subprocess.CalledProcessError as exc:
                 raise RuntimeError('FFmpeg no pudo preparar o montar el corto editorial.') from exc
             draft = folder / 'montaje.json'
             video_hash = hashlib.sha256(video.read_bytes()).hexdigest()
+            if research is not None:
+                plan['research'] = research
             core.write_json(draft, {**plan, 'source_url': url, 'duration_seconds': length,
                                     'video_sha256': video_hash})
             if overwrite:
@@ -453,8 +461,6 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
             length = min(seconds, total - start)
             if length <= 0:
                 raise ValueError('--start debe estar antes del final del video.')
-            if length <= core.TIKTOK_MIN_SECONDS:
-                raise ValueError('Desde el punto de inicio deben quedar más de 60 segundos de video.')
             audio_stream = subprocess.check_output(
                 ['ffprobe', '-v', 'error', '-select_streams', 'a:0', '-show_entries',
                  'stream=index', '-of', 'csv=p=0', source], text=True,
@@ -471,7 +477,7 @@ def make_clip(url, start, title, out=None, seconds=MAX_CLIP_SECONDS, *, overwrit
                          '-af', 'aresample=16000:async=1:first_pts=0', '-ac', 1, audio)
                 transcript = list(core.transcribe(audio, 'small'))
                 if automatic:
-                    cuts = select_montage(transcript, title, total, seconds) or cuts
+                    cuts = select_montage(transcript, title, total, length) or cuts
 
             banner.save(folder / 'banner.png')
             layout = f'[0:v]{VERTICAL_FRAME}[vertical];[vertical][1:v]overlay=72:160'

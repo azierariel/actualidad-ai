@@ -14,8 +14,10 @@ Si falta el registro de host, verificá la huella ED25519 antes de volver a regi
 
 - **Directorio:** `/home/oldroide/.local/share/actualidad-ai`. `project/` es una copia del código para construir Docker; no es un clon de Git.
 - **Cron:** dispara `home-corto.sh --publish` a las 05:00, 12:00 y 19:00, hora local del servidor, y escribe en `cortos.log`. El script usa la imagen `actualidad-ai:home` y comparte el bloqueo `.lock` con las pruebas manuales.
-- **Flujo actual:** busca videos Creative Commons sobre Ucrania en un canal de YouTube configurado en el script. Kimi (`kimi-k3p1-pro#low`) vía Fireworks monta y revisa el corto. Los aprobados se encolan en TikTok vía Buffer. `posts/` guarda los cortos y los comprobantes, `previews/` guarda los borradores y `cache/` conserva los modelos de Whisper.
+- **Flujo:** busca videos sobre Ucrania en YouTube sin filtrar por canal ni licencia y sin descartar originales de menos de un minuto. Kimi (`kimi-k3p1-pro#low`) vía Fireworks monta y revisa cortos de hasta 30 segundos. Los aprobados se encolan en TikTok vía Buffer. `posts/` guarda los cortos y los comprobantes, `previews/` guarda los borradores y `cache/` conserva los modelos de Whisper.
 - **Configuración privada:** `.env` se queda en el servidor. Contiene `YOUTUBE_API_KEY`, `FIREWORKS_API_KEY`, `BUFFER_API_KEY` y `BUFFER_TIKTOK_CHANNEL_ID`.
+
+Para activar la investigación de temas, copiá `project/examples/feeds-ucrania.json` junto a `home-corto.sh` con el nombre `feeds-corto.json`. Con ese archivo presente, el lanzador consulta los RSS y guarda `investigacion.json` en su carpeta de salida. Podés comprobarlo con `--preview`.
 
 ## Cómo actualizar
 

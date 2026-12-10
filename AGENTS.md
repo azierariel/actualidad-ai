@@ -1,5 +1,7 @@
 # Preferencias del canal de TikTok
 
+- Cuando el usuario pida generar un corto (por ejemplo, «quiero un corto»), carga y ejecuta el skill `crear-corto` de OpenCode.
+- Apunta a cortos de unos 30 segundos. No descartes videos de origen ni montajes por durar menos de un minuto. Al buscar videos, no filtres por Creative Commons y, en YouTube, considera resultados de cualquier canal.
 - Redacta las descripciones y los hashtags del canal en inglés. Añade entre 3 y 5 hashtags relevantes para el tema de cada corto.
 - No añadas líneas automáticas de atribución ni frases sobre permisos en la descripción.
 - Decide la etiqueta de contenido generado con IA para cada video según las [reglas de TikTok](https://support.tiktok.com/en/using-tiktok/creating-videos/ai-generated-content). Aplícala cuando el video incluya imagen, audio o escenas realistas generados o modificados sustancialmente con IA. Usar IA solo para recortar o subtitular material original no exige la etiqueta.

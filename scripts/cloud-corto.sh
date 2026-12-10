@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-if (( $# < 1 || $# > 2 )) || [[ -z "$1" ]]; then
-    printf 'Uso: bash scripts/cloud-corto.sh "tema" [ID_DE_CANAL_AUTORIZADO]\n' >&2
+if (( $# < 1 || $# > 2 )) || [[ -z "$1" || ( $# == 2 && $2 != --preview ) ]]; then
+    printf 'Uso: bash scripts/cloud-corto.sh "tema" [--preview]\n' >&2
     exit 2
 fi
 
@@ -58,7 +58,7 @@ if (( $# == 2 )); then
         --allow-network 'models.dev:443' --allow-network 'models.opencode.ai:443'
         --allow-network 'us.aws.cdn.hf.co:443'
     )
-    args=(buscar-corto --channel "$2" --out /output
+    args=(buscar-corto --out /output
         --editor-model fireworks-ai/accounts/fireworks/models/deepseek-v4p1-flash-1017 -- "$1")
 fi
 "${cloud[@]}" create --name "$sandbox" --cpus "$cpus" --memory "$memory" --ttl 2h --on-timeout delete \

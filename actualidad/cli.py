@@ -1,6 +1,6 @@
 import argparse, hashlib, sys
 from pathlib import Path
-from . import clip, core
+from . import clip, core, research
 
 
 def publish_tiktok(video, caption=None, ai_generated=False, *, editorial_caption=False):
@@ -29,13 +29,11 @@ def main():
     sub=p.add_subparsers(dest='cmd',required=True)
     q=sub.add_parser('discover'); q.add_argument('--feeds',required=True); q.add_argument('--hours',type=int,default=48); q.add_argument('--out',required=True)
     q=sub.add_parser('youtube'); q.add_argument('query'); q.add_argument('--out',required=True)
-    q=sub.add_parser('buscar-corto', help='Busca en un canal autorizado de YouTube y genera un borrador de corto')
+    q=sub.add_parser('buscar-corto', help='Busca videos en YouTube y genera un borrador de corto')
     q.add_argument('query')
-    q.add_argument('--channel', required=True, help='ID UC… de un canal con permiso de reutilización')
-    q.add_argument('--creative-commons-only', action='store_true',
-                   help='Solo considera videos que YouTube identifica como Creative Commons')
     q.add_argument('--out', type=Path, default=Path('work'), help='Carpeta para los candidatos y el MP4')
     q.add_argument('--editor-model', help='Modelo con visión de OpenCode (proveedor/modelo)')
+    q.add_argument('--feeds', type=Path, help='Investiga una noticia dentro del tema indicado a partir de RSS')
     q.add_argument('--confirm-publish', action='store_true',
                    help='Encola un corto tras la aprobación del revisor editorial')
     q=sub.add_parser('trends', help='Consulta tendencias de X por ubicación')
@@ -46,8 +44,8 @@ def main():
     q=sub.add_parser('clip', help='Recorta y subtitula un video de YouTube o X')
     q.add_argument('url')
     q.add_argument('--start', type=float, help='Segundo inicial de un recorte corrido (si se omite, monta automáticamente)')
-    q.add_argument('--duration', type=float, default=clip.MAX_CLIP_SECONDS,
-                   help='Duración máxima en segundos, mayor a 60 y hasta 90 (por defecto: %(default)s)')
+    q.add_argument('--duration', type=float, default=clip.DEFAULT_CLIP_SECONDS,
+                   help=f'Duración máxima en segundos, mayor a 0 y hasta {clip.MAX_CLIP_SECONDS} (por defecto: %(default)s)')
     q.add_argument('--title', help='Texto del zócalo (título del video si se omite)')
     q.add_argument('--out', help='Archivo MP4 de salida (por defecto: work/corto-<id>.mp4)')
     q.add_argument('--source-dir', type=Path, help='Carpeta con la descarga y sus metadatos')
@@ -84,9 +82,16 @@ def main():
         elif a.cmd=='buscar-corto':
             if a.confirm_publish and not a.editor_model:
                 raise ValueError('--confirm-publish requiere --editor-model.')
-            candidates = core.youtube_clip_candidates(
-                a.query, a.channel, creative_commons_only=a.creative_commons_only,
-            )
+            if a.feeds and not a.editor_model:
+                raise ValueError('--feeds requiere --editor-model.')
+            brief = None
+            query = a.query
+            if a.feeds:
+                brief = research.research_topic(a.query, core.read_json(a.feeds), a.editor_model, a.out)
+                core.write_json(a.out / 'investigacion.json', brief)
+                query = brief['query']
+                print(f"Noticia seleccionada: {brief['topic']} · {a.out / 'investigacion.json'}")
+            candidates = core.youtube_clip_candidates(query)
             for candidate in candidates:
                 candidate['output'] = f"corto-{core.source_id(candidate['url'])}.mp4"
             core.write_json(a.out / 'youtube-candidatos.json', candidates)
@@ -101,9 +106,10 @@ def main():
                     try:
                         clip.make_clip(
                             candidate['url'], None, None, output, overwrite=False, editor_model=a.editor_model,
+                            research=brief,
                         )
                     except (ValueError, RuntimeError) as exc:
-                        if not a.confirm_publish:
+                        if brief is None and not a.confirm_publish:
                             raise
                         print(f"{candidate['url']}: {exc}", file=sys.stderr)
                         failures += 1
@@ -115,7 +121,9 @@ def main():
                 print(output.absolute())
                 break
             else:
-                raise ValueError('No hay más candidatos recientes, de más de 60 segundos y sin procesar en ese canal.')
+                if brief is not None and failures:
+                    raise ValueError('Ningún candidato superó el montaje y la revisión para esta noticia.')
+                raise ValueError('No hay más candidatos recientes de YouTube sin procesar.')
         elif a.cmd=='trends':
             trends=core.x_trends(a.woeid, a.limit)
             core.write_json(a.out, trends)
