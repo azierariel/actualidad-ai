@@ -92,6 +92,8 @@ def main():
                 query = brief['query']
                 print(f"Noticia seleccionada: {brief['topic']} · {a.out / 'investigacion.json'}")
             candidates = core.youtube_clip_candidates(query)
+            if not candidates and brief is not None and (alternate_query := brief.get('alternate_query')):
+                candidates = core.youtube_clip_candidates(alternate_query)
             for candidate in candidates:
                 candidate['output'] = f"corto-{core.source_id(candidate['url'])}.mp4"
             core.write_json(a.out / 'youtube-candidatos.json', candidates)

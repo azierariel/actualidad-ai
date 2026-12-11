@@ -30,7 +30,7 @@ fi
 mkdir -p "$output" "$base/cache"
 printf '%s — %s en %s\n' "$(date -Is)" "$1" "$output"
 
-research=()
+research=(--feeds /app/examples/feeds-conflictos.json)
 research_mount=()
 if [[ -f "$base/feeds-corto.json" ]]; then
     research=(--feeds /feeds-corto.json)
@@ -43,4 +43,4 @@ exec docker run --rm --init --name actualidad-ai-corto --cpus 3 --memory 4g \
     -v "$base/cache:/cache" -v "$output:/cortos" "${research_mount[@]}" actualidad-ai:home \
     buscar-corto \
     --editor-model 'fireworks-ai/accounts/fireworks/models/kimi-k3p1-pro#low' \
-    --out /cortos "${publish[@]}" "${research[@]}" 'Ukraine'
+    --out /cortos "${publish[@]}" "${research[@]}" 'Guerra de Ucrania o conflictos armados relacionados con Irán'

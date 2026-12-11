@@ -10,9 +10,9 @@ Ejecuta el flujo y entrega el corto cuando el usuario lo pida, aunque no indique
 ## 1. Detectar la noticia
 
 - Si el usuario da un enlace de YouTube o X como video base, úsalo directamente con `actualidad clip URL --editor-model MODELO --out SALIDA/corto.mp4`.
-- Si no da video base, corre `actualidad discover --feeds ARCHIVO --hours 24 --out SALIDA/noticias.json`. Usa los RSS que indique el usuario o `examples/feeds-ucrania.json` para la cobertura habitual de Ucrania. Para otros temas, usa `examples/feeds.json` o medios con RSS públicos pertinentes al ámbito pedido.
+- Si no da video base, corre `actualidad discover --feeds ARCHIVO --hours 24 --out SALIDA/noticias.json`. Usa los RSS que indique el usuario. Sin tema explícito, usa `examples/feeds-conflictos.json` para comparar Ucrania con conflictos armados relacionados con Irán. Si pide solo Ucrania, usa `examples/feeds-ucrania.json`; para otros temas, usa `examples/feeds.json` o medios con RSS públicos del ámbito pertinente.
 - Consulta en paralelo el [RSS público de Google Trends](https://trends.google.com/trending/rss?geo=US). Usa el país de la audiencia si el usuario lo especifica; si no, usa `US`. Cruza los títulos y temas relacionados con los RSS. Prioriza coincidencias del mismo hecho, no solo de un país o una palabra. Usa el interés de búsqueda como señal para ordenar los temas. No añadas un proveedor ni uses la API paga de X para este paso.
-- Elige un hecho reciente respaldado por dos medios independientes. Dos republicaciones del mismo despacho no cuentan. Si ninguna tendencia coincide o el feed de tendencias falla, elige la noticia reciente mejor respaldada dentro del tema pedido. Para actualidad bélica, céntrate en hechos de interés público ya reportados, como consecuencias, decisiones o declaraciones.
+- Exige dos coberturas independientes del mismo hecho; dos republicaciones de un despacho no cuentan. En actualidad bélica, ordena los hechos corroborados por su impacto y por la disponibilidad de video pertinente: prioriza ataques con daños visibles, consecuencias directas y cambios del frente ya confirmados. Entre hechos de impacto y material comparables, favorece el que coincida con una tendencia. Deja atrás los inconvenientes cotidianos, declaraciones de rutina y videos genéricos. Para el frente, usa hechos ya reportados y evita el seguimiento táctico en tiempo real.
 
 ## 2. Buscar el original y montar
 
@@ -23,7 +23,7 @@ actualidad buscar-corto 'HECHO_CONCRETO' --feeds ARCHIVO \
   --editor-model MODELO --out SALIDA
 ```
 
-`buscar-corto` vuelve a contrastar el hecho con los RSS y busca el original en YouTube sin filtrar por canal ni licencia. Para el gancho, usa el contexto de la noticia y lo que el video original permita mostrar y contar.
+`buscar-corto` vuelve a contrastar el hecho con los RSS y busca el original en YouTube sin filtrar por canal ni licencia. Si la consulta devuelve poco, prueba con el lugar y el hecho en pocas palabras, usando el nombre local cuando convenga. Comprueba el lugar y la fecha de las tomas que presentes como registro del hecho. Para un ataque o un cambio en el frente, abre con la toma más clara del hecho o de sus consecuencias y un gancho que diga qué se va a entender. Si para ese hecho solo encuentras declaraciones o imágenes de contexto, prueba otro hecho corroborado.
 
 Usa la instalación local si está lista. Si faltan las herramientas de render y Docker está disponible, construye el target `editorial` del `Dockerfile` y ejecuta los mismos subcomandos en el contenedor. Pasa las credenciales existentes mediante `.env` o el entorno, monta la carpeta de salida y cualquier archivo RSS personalizado, y reutiliza el volumen de Whisper descrito en `README.md`. No imprimas claves. Si ningún candidato permite un montaje aprobado, prueba otro hecho corroborado cuando el alcance del pedido lo permita; si no, comunica el bloqueo concreto.
 

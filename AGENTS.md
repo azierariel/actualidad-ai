@@ -1,6 +1,7 @@
 # Preferencias del canal de TikTok
 
 - Cuando el usuario pida generar un corto (por ejemplo, «quiero un corto»), carga y ejecuta el skill `crear-corto` de OpenCode.
+- Si no indica tema, busca hechos recientes en la guerra de Ucrania y en conflictos armados relacionados con Irán. Prioriza ataques con daños visibles y cambios del frente ya confirmados, con video del hecho o de sus consecuencias. Deja en segundo plano las incidencias cotidianas, las declaraciones de rutina y los temas que solo tienen imágenes genéricas.
 - Apunta a cortos de unos 30 segundos. No descartes videos de origen ni montajes por durar menos de un minuto. Al buscar videos, no filtres por Creative Commons y, en YouTube, considera resultados de cualquier canal.
 - Redacta las descripciones y los hashtags del canal en inglés. Añade entre 3 y 5 hashtags relevantes para el tema de cada corto.
 - No añadas líneas automáticas de atribución ni frases sobre permisos en la descripción.

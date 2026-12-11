@@ -44,7 +44,10 @@ validación, corrige el plan completo respetando también la revisión anterior,
 No añadas material externo ni el rótulo «Illustrative footage». No inventes lo que muestra
 una toma. Si el catálogo incluye investigación, el original debe cubrir exactamente el hecho
 seleccionado. Usa las fuentes de noticias como contexto para elegir un gancho que el original
-pueda sostener. Si el original trata otro hecho o no alcanza para un corto coherente, devuelve
+pueda sostener. Si el hecho es un ataque, sus consecuencias o un cambio en el frente, abre con
+la toma más clara que muestre el hecho o sus consecuencias directas. Las entrevistas y las
+tomas de contexto por sí solas no bastan. Evita las imágenes gráficas.
+Si el original trata otro hecho o no alcanza para un corto coherente, devuelve
 {"review":"motivo"}."""
 
 REVIEW_PROMPT = """Revisa el corto terminado como editor independiente. Los adjuntos son
@@ -60,7 +63,9 @@ ilustrar una afirmación específica sobre buques alcanzados.
 Comprueba también si hay anuncios, cortinillas, alguien hablando sin ser la noticia,
 encuadres que ocultan lo importante, subtítulos ilegibles o una imagen demasiado pequeña
 dentro del lienzo vertical. Las voces de entrevista pueden ir sobre tomas pertinentes.
-Si se indica un tema seleccionado, comprueba que el recorte cubra ese mismo hecho.
+Si se indica un tema seleccionado, comprueba que el recorte cubra ese mismo hecho. Si es un
+ataque, sus consecuencias o un cambio en el frente, verifica que la apertura muestre el hecho
+o sus consecuencias directas, con una imagen que corresponda a lo que se cuenta.
 Si hay un problema material o la muestra no permite verificarlo, rechaza. No certifiques
 hechos externos. Evita imágenes gráficas. Si apruebas, incluye una descripción neutral
 de una línea en inglés, que atribuya en la propia frase las afirmaciones no verificadas,

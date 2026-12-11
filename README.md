@@ -40,11 +40,14 @@ Para ejecutarlo en Docker, construye la imagen con `docker build --target editor
 Usa `--feeds` con una lista JSON de URLs RSS o Atom públicas:
 
 ```bash
-actualidad buscar-corto 'Ucrania' --feeds examples/feeds-ucrania.json \
+actualidad buscar-corto 'Guerra de Ucrania o conflictos armados relacionados con Irán' \
+  --feeds examples/feeds-conflictos.json \
   --editor-model 'PROVEEDOR/MODELO'
 ```
 
-En cada ejecución, el editor busca un hecho concreto de las últimas 24 horas cubierto por dos medios RSS. Guarda el hecho, las fuentes y la consulta en `investigacion.json` y busca el video base en YouTube sin filtrar por canal ni licencia. Si no hay suficiente cobertura RSS, la ejecución termina sin elegir un tema.
+En cada ejecución, el editor busca un hecho concreto de las últimas 24 horas cubierto por dos medios RSS. Guarda el hecho, las fuentes y las consultas en `investigacion.json` y busca el video base en YouTube sin filtrar por canal ni licencia. Si la primera consulta no devuelve candidatos, prueba la alternativa cuando está disponible. Si no hay suficiente cobertura RSS, la ejecución termina sin elegir un tema.
+
+Para actualidad bélica, prioriza ataques con daños visibles y cambios confirmados en el frente que tengan imágenes del hecho o de sus consecuencias. Para cubrir solo Ucrania, usa `examples/feeds-ucrania.json` y limita el tema a Ucrania.
 
 ## Tendencias en X
 
