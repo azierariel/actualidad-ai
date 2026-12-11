@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -45,9 +46,7 @@ def buffer_graphql(headers, query, variables):
 
 def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
     key = os.getenv('BUFFER_API_KEY', '').strip()
-    channel_id = os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip()
-    if not key or not channel_id:
-        raise ValueError('Configura BUFFER_API_KEY y BUFFER_TIKTOK_CHANNEL_ID en .env.')
+    channel_env = 'BUFFER_TIKTOK_CHANNEL_ID'
     if video.suffix.lower() != '.mp4' or not video.is_file():
         raise ValueError('Selecciona un archivo MP4 local.')
 
@@ -70,7 +69,17 @@ def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
             review = core.read_json(review_file)
             if review.get('demo') or not review.get('approved') or review.get('video_sha256') != video_hash:
                 raise ValueError('El render editorial debe estar aprobado y coincidir con su revisión.')
+            if review.get('workflow') == 'sports':
+                channel_env = 'BUFFER_SPORTS_TIKTOK_CHANNEL_ID'
+                if datetime.fromisoformat(review['kickoff'].replace('Z', '+00:00')) <= datetime.now(timezone.utc):
+                    raise ValueError('El partido ya comenzó. No se puede encolar la previa.')
             ai_generated = ai_generated or review.get('ai_generated', False)
+
+        channel_id = os.getenv(channel_env, '').strip()
+        if not key or not channel_id:
+            raise ValueError(f'Configura BUFFER_API_KEY y {channel_env} en .env.')
+        if channel_env == 'BUFFER_SPORTS_TIKTOK_CHANNEL_ID' and channel_id == os.getenv('BUFFER_TIKTOK_CHANNEL_ID', '').strip():
+            raise ValueError('El canal de deportes debe ser distinto del canal de noticias.')
 
         receipt = video.with_suffix(f'.{video_hash[:16]}.tiktok.json')
         if receipt.exists():
@@ -78,7 +87,7 @@ def queue_video(video, caption, ai_generated=False, *, expected_sha256=None):
 
         channel = buffer_graphql(headers, CHANNEL_QUERY, {'id': channel_id})['channel']
         if not channel or channel['service'] != 'tiktok':
-            raise ValueError('BUFFER_TIKTOK_CHANNEL_ID no corresponde a un canal de TikTok.')
+            raise ValueError(f'{channel_env} no corresponde a un canal de TikTok.')
         if channel['isDisconnected'] or channel['isLocked'] or channel['isQueuePaused']:
             raise ValueError(f"El canal de TikTok {channel['name']} está desconectado, bloqueado o en pausa.")
 

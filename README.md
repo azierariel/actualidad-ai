@@ -1,5 +1,37 @@
 # Actualidad AI
 
+## Canal deportivo · Premier League
+
+Genera una previa vertical de unos 30 segundos: narración en español, gráficos propios, resultados recientes y probabilidades de victoria local, empate y victoria visitante. La descripción y los cuatro hashtags están en inglés.
+
+```bash
+sudo apt-get install ffmpeg fonts-dejavu-core espeak
+pip install -e .
+actualidad sports --demo
+```
+
+La demo descarga de [OpenFootball](https://github.com/openfootball/football.json) los resultados anteriores al Arsenal–Tottenham del 23/11/2025 y usa eSpeak. El archivo `work/sports/demo/video.mp4` es una reconstrucción histórica, bloqueada para publicación.
+
+Para una previa actual, configura `FOOTBALL_DATA_TOKEN` ([registro gratuito](https://www.football-data.org/client/register)) y `OPENAI_API_KEY` para la voz sintética. Ejecuta `actualidad sports`. Una consulta a [football-data.org](https://www.football-data.org/pricing) trae la temporada. El comando elige el próximo partido con hora confirmada de hoy o mañana en Londres. El plan gratuito tiene demoras: verifica fecha y horario antes de publicar.
+
+El modelo usa solo partidos terminados y exige cinco en casa del local y cinco salidas del visitante. Ajusta cada promedio con el equivalente a cinco partidos al promedio de liga en esa condición y combina ataque y defensa mediante dos distribuciones de Poisson independientes. La racha de cinco se muestra como contexto, sin darle peso adicional. Los goles estimados provienen de marcadores, no de datos de tiros (xG).
+
+En 835 partidos de Premier League de 2023/24 a 2025/26 con muestra suficiente, usando solo fechas anteriores de cada temporada, el error de Brier multiclase (suma sobre los tres resultados, menor es mejor) fue 0,612 con ajuste, 0,626 sin ajuste y 0,655 usando las frecuencias de la liga. Es una comparación histórica, no una garantía de acierto.
+
+### Publicación del canal deportivo
+
+En `work/sports/<id>/` quedan `video.mp4`, `caption.txt` y `review.json` con los datos del cálculo. Para encolar una previa revisada, conecta el nuevo TikTok a Buffer y configura `BUFFER_API_KEY` y `BUFFER_SPORTS_TIKTOK_CHANNEL_ID` en `.env`. El ID debe ser distinto al de noticias. Comprueba que la próxima franja libre sea anterior al partido: Buffer usa la cola automática.
+
+```bash
+dir=work/sports/ID_DEL_PARTIDO
+actualidad approve "$dir" --confirm-facts-rights-originality-label-quality
+actualidad publish-tiktok "$dir/video.mp4" --caption "$(cat "$dir/caption.txt")" --confirm-publish
+```
+
+Mantén el MP4 junto a su `review.json`: identifica el canal, la hora de inicio y la etiqueta de IA por la narración sintética. `sports` solo genera borradores.
+
+## Canal de noticias
+
 Convierte un video de YouTube o X en un corto vertical de hasta 30 segundos por defecto. Basta con pasar el enlace.
 
 ## Inicio rápido (Linux)

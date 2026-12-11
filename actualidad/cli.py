@@ -27,6 +27,9 @@ def main():
         argv = ['clip', *argv]
     p=argparse.ArgumentParser(prog='actualidad', description="Crea un corto con actualidad 'URL_DEL_VIDEO'.")
     sub=p.add_subparsers(dest='cmd',required=True)
+    q=sub.add_parser('sports', help='Genera una previa estadística de Premier League')
+    q.add_argument('--demo', action='store_true', help='Recrea una previa histórica con voz local')
+    q.add_argument('--out', type=Path, default=Path('work/sports'), help='Carpeta raíz de las previas')
     q=sub.add_parser('discover'); q.add_argument('--feeds',required=True); q.add_argument('--hours',type=int,default=48); q.add_argument('--out',required=True)
     q=sub.add_parser('youtube'); q.add_argument('query'); q.add_argument('--out',required=True)
     q=sub.add_parser('buscar-corto', help='Busca videos en YouTube y genera un borrador de corto')
@@ -68,7 +71,10 @@ def main():
     q=sub.add_parser('daily'); q.add_argument('--feeds',required=True); q.add_argument('--out',required=True); q.add_argument('--clips'); q.add_argument('--small',action='store_true')
     a=p.parse_args(argv)
     try:
-        if a.cmd=='discover':
+        if a.cmd=='sports':
+            from . import sports
+            print(sports.generate(a.out, a.demo))
+        elif a.cmd=='discover':
             items=core.discover(core.read_json(a.feeds),hours=a.hours); core.write_json(a.out,items); print(f'{len(items)} candidates: {a.out}')
         elif a.cmd=='daily':
             folder=Path(a.out); folder.mkdir(parents=True,exist_ok=True)
@@ -158,7 +164,8 @@ def main():
             folder=Path(a.folder); review=core.read_json(folder/'review.json'); video=folder/'video.mp4'
             if review['demo']: raise ValueError('Offline demo cannot be approved for publication')
             if hashlib.sha256(video.read_bytes()).hexdigest()!=review['video_sha256']: raise ValueError('Video modified since rendering')
-            if not core.MIN_SECONDS<=core.duration(video)<=core.MAX_SECONDS: raise ValueError('Invalid duration')
+            minimum = 1 if review.get('workflow') == 'sports' else core.MIN_SECONDS
+            if not minimum<=core.duration(video)<=core.MAX_SECONDS: raise ValueError('Invalid duration')
             review['checks']={k:True for k in review['checks']}; review['approved']=True; core.write_json(folder/'review.json',review); print('Ready for manual upload; enable AI disclosure if required in TikTok.')
     except (ValueError,RuntimeError,KeyError,OSError) as exc:
         p.exit(1,f'Error: {exc}\n')
